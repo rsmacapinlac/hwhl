@@ -1,0 +1,64 @@
+---
+services:
+  vikunja:
+    container_name: vikunja
+    image: vikunja/vikunja:{{ vikunja_version }}
+    ports:
+      - {{ vikunja_port }}:3456
+    env_file:
+      - .env
+    environment:
+      - VIKUNJA_SERVICE_PUBLICURL={{ vikunja_url }}
+      - VIKUNJA_DATABASE_TYPE=postgres
+      - VIKUNJA_DATABASE_HOST=vikunja-db
+      - VIKUNJA_DATABASE_USER=vikunja
+      - VIKUNJA_DATABASE_DATABASE=vikunja
+      # Vikunja adds the public URL itself; also allow the internal hostname
+      - VIKUNJA_CORS_ORIGINS=https://vikunja.{{ ansible_facts["hostname"] }}.{{ homelab_domain }}
+    volumes:
+      - /data/containers/vikunja/files:/app/vikunja/files
+    depends_on:
+      vikunja-db:
+        condition: service_healthy
+    restart: unless-stopped
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.vikunja.entrypoints=http"
+      - "traefik.http.routers.vikunja.rule=Host(`vikunja.{{ ansible_facts["hostname"] }}.{{ homelab_domain }}`)"
+      - "traefik.http.middlewares.vikunja-https-redirect.redirectscheme.scheme=https"
+      - "traefik.http.routers.vikunja.middlewares=vikunja-https-redirect"
+      - "traefik.http.routers.vikunja-secure.entrypoints=https"
+      - "traefik.http.routers.vikunja-secure.rule=Host(`vikunja.{{ ansible_facts["hostname"] }}.{{ homelab_domain }}`)"
+      - "traefik.http.routers.vikunja-secure.tls=true"
+      - "traefik.http.routers.vikunja-secure.service=vikunja"
+      - "traefik.http.services.vikunja.loadbalancer.server.port=3456"
+      - "traefik.docker.network=proxy"
+    networks:
+      - proxy
+      - vikunja-internal
+
+  vikunja-db:
+    container_name: vikunja-db
+    image: postgres:{{ vikunja_postgres_version }}
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+      - POSTGRES_DB=${POSTGRES_DB}
+    volumes:
+      # Postgres 18 keeps its data in a versioned subfolder of /var/lib/postgresql
+      - /data/containers/vikunja/postgres:/var/lib/postgresql
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -d $${POSTGRES_DB} -U $${POSTGRES_USER}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - vikunja-internal
+
+networks:
+  proxy:
+    name: proxy
+    external: true
+  vikunja-internal:
+    driver: bridge

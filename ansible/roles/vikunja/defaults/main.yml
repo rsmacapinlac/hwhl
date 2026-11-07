@@ -1,0 +1,14 @@
+---
+# Vikunja default configuration variables
+
+# Host port for the Vikunja web UI/API (container listens on 3456)
+vikunja_port: 3456
+
+# Public URL Vikunja builds links (emails, CalDAV, sharing) from. Override it
+# when the instance is exposed through edge under another hostname.
+vikunja_url: "https://vikunja.{{ ansible_facts['hostname'] }}.{{ homelab_domain }}"
+
+# Image tags. Postgres follows the upstream compose example
+# (vikunja.io/docs/full-docker-example).
+vikunja_version: latest
+vikunja_postgres_version: 18-alpine

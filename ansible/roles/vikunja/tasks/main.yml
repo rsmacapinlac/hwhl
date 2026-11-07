@@ -1,0 +1,73 @@
+---
+# Environment file validation
+- name: Check if environment file exists
+  ansible.builtin.stat:
+    path: "{{ playbook_dir }}/../homelab_config/ansible/files/config/vikunja/environment"
+  register: env_file
+  delegate_to: localhost
+  become: false
+
+- name: Fail if environment file doesn't exist
+  fail:
+    msg: |
+      Environment file not found at {{ playbook_dir }}/../homelab_config/ansible/files/config/vikunja/environment
+      Please run site-setup.yml first to create the environment file.
+  when: not env_file.stat.exists
+
+# Container status checking
+- name: Check if vikunja container exists
+  community.docker.docker_container_info:
+    name: vikunja
+  register: vikunja_container
+  ignore_errors: true
+
+# Directory creation with proper permissions
+- name: Create vikunja service folder
+  become: true
+  file:
+    path: /data/services/vikunja
+    state: directory
+    owner: ansible
+    group: docker
+    mode: '0755'
+  when: not vikunja_container.container.State.Running | default(false)
+
+# Vikunja runs as uid 1000 and cannot write a root-owned bind mount
+- name: Ensure vikunja files folder has the correct owner
+  become: true
+  file:
+    path: /data/containers/vikunja/files
+    state: directory
+    recurse: true
+    owner: 1000
+
+# Environment file deployment
+- name: Copy environment configuration
+  copy:
+    src: "{{ playbook_dir }}/../homelab_config/ansible/files/config/vikunja/environment"
+    dest: /data/services/vikunja/.env
+    owner: ansible
+    group: docker
+    mode: '0640'
+  notify: restart vikunja
+
+# Docker Compose deployment
+- name: Setup docker compose file for vikunja
+  template:
+    src: docker-compose.j2
+    dest: /data/services/vikunja/compose.yml
+    owner: ansible
+    group: docker
+    mode: '0644'
+  notify: restart vikunja
+
+# Container deployment using docker_compose_v2
+- name: Run vikunja container
+  community.docker.docker_compose_v2:
+    project_src: /data/services/vikunja
+    files:
+      - compose.yml
+    state: present
+    remove_orphans: false
+  when: not vikunja_container.container.State.Running | default(false)
+  notify: restart vikunja

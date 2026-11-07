@@ -510,3 +510,12 @@
       include_tasks: roles/postiz/tasks/setup.yml
       run_once: true
       when: groups['postiz'] is defined and groups['postiz'] | length > 0
+
+- name: "Setup Vikunja"
+  hosts: vikunja
+  connection: local
+  tasks:
+    - name: "Run Vikunja setup if group exists"
+      include_tasks: roles/vikunja/tasks/setup.yml
+      run_once: true
+      when: groups['vikunja'] is defined and groups['vikunja'] | length > 0

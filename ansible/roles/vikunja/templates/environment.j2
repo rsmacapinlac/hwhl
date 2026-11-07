@@ -1,0 +1,30 @@
+# Vikunja Environment Configuration
+# Docs: https://vikunja.io/docs/config-options/
+# Upstream compose: https://vikunja.io/docs/full-docker-example/
+
+# JWT signing secret (generated at setup; a random one per start logs everyone out)
+VIKUNJA_SERVICE_SECRET={{ vikunja_secret | default(lookup('ansible.builtin.password', '/dev/null', chars=['hexdigits'], length=64)) }}
+
+# Create accounts with `vikunja user create` instead of public sign-up
+VIKUNJA_SERVICE_ENABLEREGISTRATION=false
+
+VIKUNJA_SERVICE_TIMEZONE={{ timezone | default('America/Vancouver') }}
+
+# Database Configuration
+{% set vikunja_db_password = vikunja_postgres_password | default(lookup('ansible.builtin.password', '/dev/null', chars=['ascii_letters', 'digits'], length=32)) %}
+POSTGRES_USER=vikunja
+POSTGRES_PASSWORD={{ vikunja_db_password }}
+POSTGRES_DB=vikunja
+VIKUNJA_DATABASE_PASSWORD={{ vikunja_db_password }}
+
+# Email (password resets, reminders). Set vikunja_smtp_* in the inventory;
+# without them the mailer stays off and password reset is unavailable.
+{% if vikunja_smtp_host is defined %}
+VIKUNJA_MAILER_ENABLED=true
+VIKUNJA_MAILER_HOST={{ vikunja_smtp_host }}
+VIKUNJA_MAILER_PORT={{ vikunja_smtp_port }}
+VIKUNJA_MAILER_FORCESSL={{ (vikunja_smtp_port | int == 465) | lower }}
+VIKUNJA_MAILER_USERNAME={{ vikunja_smtp_username }}
+VIKUNJA_MAILER_PASSWORD={{ vikunja_smtp_password }}
+VIKUNJA_MAILER_FROMEMAIL={{ vikunja_smtp_sender }}
+{% endif %}

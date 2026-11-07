@@ -499,3 +499,10 @@
     - role: postiz
       tags:
         - postiz
+
+- hosts: "vikunja"
+  remote_user: ansible
+  roles:
+    - role: vikunja
+      tags:
+        - vikunja

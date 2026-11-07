@@ -1,0 +1,39 @@
+---
+# Update tasks for Vikunja
+# Pulls latest image and recreates container
+# Run via: ansible-playbook maintenance.yml
+
+- name: Update vikunja container with latest image
+  community.docker.docker_compose_v2:
+    project_src: /data/services/vikunja
+    files:
+      - compose.yml
+    pull: always
+    recreate: always
+    remove_orphans: false
+  register: compose_update
+  ignore_errors: true
+
+- name: Wait for vikunja container to be running
+  community.docker.docker_container_info:
+    name: vikunja
+  register: vikunja_status
+  until: vikunja_status.container.State.Running | default(false)
+  retries: 5
+  delay: 2
+  when: compose_update is succeeded
+
+- name: Display update status
+  debug:
+    msg: "Vikunja has been updated and is running"
+  when: compose_update is succeeded
+
+- name: Display skip message when service unavailable
+  debug:
+    msg: "Skipped vikunja update - service unavailable or update failed"
+  when: compose_update is failed
+
+- name: Remove dangling vikunja images
+  command: docker image prune -f
+  changed_when: true
+  when: compose_update is succeeded

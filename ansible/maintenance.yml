@@ -578,6 +578,15 @@
       tags:
         - postiz
 
+- hosts: "vikunja"
+  remote_user: ansible
+  tasks:
+    - name: "Update Vikunja"
+      include_tasks: roles/vikunja/tasks/update.yml
+      when: groups['vikunja'] is defined and groups['vikunja'] | length > 0
+      tags:
+        - vikunja
+
 - hosts: 'managed_hosts'
   remote_user: ansible
   tasks:
