@@ -198,15 +198,6 @@
       tags:
         - jellyseerr
 
-- hosts: "kavita"
-  remote_user: ansible
-  tasks:
-    - name: "Update Kavita"
-      include_tasks: roles/kavita/tasks/update.yml
-      when: groups['kavita'] is defined and groups['kavita'] | length > 0
-      tags:
-        - kavita
-
 - hosts: "navidrome"
   remote_user: ansible
   tasks:

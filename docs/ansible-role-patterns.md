@@ -527,7 +527,7 @@ labels:
 1. HTTP router that redirects all traffic to HTTPS
 2. HTTPS router that serves the actual service
 
-**Reference Implementation:** Compare with working roles like `kavita` or `jellyfin`.
+**Reference Implementation:** Compare with working roles like `audiobookshelf` or `jellyfin`.
 
 ### 4. Ansible Facts Deprecation
 
@@ -599,7 +599,7 @@ services:
 13. **Add container health checks** when implementing update workflows
 14. **Always add `become: false`** to tasks using `delegate_to: localhost`
 15. **Use modern `ansible_facts["fact_name"]` syntax** instead of deprecated `ansible_fact_name` variables
-16. **Compare Traefik labels** with working roles (kavita, jellyfin) before deploying new services
+16. **Compare Traefik labels** with working roles (audiobookshelf, jellyfin) before deploying new services
 17. **Do NOT include DNS CNAME configuration tasks** - Traefik handles service discovery through Docker labels
 
 ## Reference Implementations

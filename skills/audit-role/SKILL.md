@@ -177,7 +177,6 @@ X/Y patterns correctly implemented
 
 ```bash
 /audit-role pihole-exporter
-/audit-role kavita
 /audit-role prometheus
 ```
 

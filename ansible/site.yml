@@ -204,13 +204,6 @@
   roles:
     - role: ghostfolio
 
-- hosts: "kavita"
-  remote_user: ansible
-  roles:
-    - role: kavita
-      tags:
-        - kavita
-
 - hosts: "audiobookshelf"
   remote_user: ansible
   roles:

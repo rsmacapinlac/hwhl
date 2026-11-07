@@ -31,7 +31,6 @@ managed_hosts:
     syncthing:
     navidrome:
     jellyfin:
-    kavita:
     audiobookshelf:
     whisparr:
     jellyseerr:
