@@ -119,3 +119,42 @@ variable "services_containers" {
   }))
   default = {}
 }
+
+# ============================================
+# Virtual Machines
+# ============================================
+
+variable "vm_cloud_image_url" {
+  description = "Cloud image downloaded to each VM node's iso storage and imported as the boot disk"
+  type        = string
+  default     = "https://cloud-images.ubuntu.com/releases/26.04/release/ubuntu-26.04-server-cloudimg-amd64.img"
+}
+
+variable "vm_image_datastore" {
+  description = "Node-local datastore with iso content that holds the downloaded cloud image"
+  type        = string
+  default     = "local"
+}
+
+variable "services_vms" {
+  description = "Map of QEMU VMs (for workloads that need their own kernel)"
+  type = map(object({
+    vmid            = number
+    node            = string
+    ip_address      = string
+    gateway         = string
+    nameserver      = string
+    datastore       = optional(string) # Overrides var.datastore for this VM
+    disk_size       = optional(number, 64)
+    cores           = optional(number, 2)
+    memory          = optional(number, 4096) # MB, maximum
+    memory_min      = optional(number, 0)    # MB, balloon floor (0 = no ballooning)
+    startup_order   = optional(number, 4)
+    ansible_groups  = optional(list(string), [])
+    extra_tags      = optional(list(string), [])
+    started         = optional(bool, true)
+    cloud_init_user = optional(string, "ubuntu")
+    agent_enabled   = optional(bool, false) # true once qemu-guest-agent is installed
+  }))
+  default = {}
+}

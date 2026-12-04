@@ -17,7 +17,7 @@ resource "local_file" "ansible_inventory" {
 %{for item in local.services_by_group~}
 [${item.group}]
 %{for name in item.containers~}
-${name}.int.${var.homelab_domain} ansible_host=${split("/", module.services_containers[name].ip_address)[0]}
+${name}.int.${var.homelab_domain} ansible_host=${local.host_ips[name]}
 %{endfor~}
 
 %{endfor~}
