@@ -1,0 +1,42 @@
+#!/usr/sbin/nft -f
+# Managed by Ansible (roles/hermes-family). The VM runs AI agents: it may reach
+# the internet but not the LAN, apart from DNS and the services listed below.
+
+flush ruleset
+
+table inet filter {
+  set lan {
+    type ipv4_addr
+    flags interval
+    elements = { {{ hermes_family_lan_cidrs | join(', ') }} }
+  }
+
+  chain input {
+    type filter hook input priority 0; policy drop;
+    ct state established,related accept
+    ct state invalid drop
+    iif lo accept
+    ip protocol icmp accept
+    ip6 nexthdr ipv6-icmp accept
+    ip saddr {{ hermes_family_ssh_from }} tcp dport 22 accept
+  }
+
+  chain forward {
+    type filter hook forward priority 0; policy drop;
+  }
+
+  chain output {
+    type filter hook output priority 0; policy accept;
+    ct state established,related accept
+    oif lo accept
+{% for dns in hermes_family_dns_servers %}
+    ip daddr {{ dns }} udp dport 53 accept
+    ip daddr {{ dns }} tcp dport 53 accept
+{% endfor %}
+{% for item in hermes_family_lan_allow %}
+    ip daddr {{ item.addr }} tcp dport {{ item.port }} accept
+{% endfor %}
+    # Everything else on the LAN (Proxmox, SSH, admin UIs) is off limits
+    ip daddr @lan counter reject with icmpx admin-prohibited
+  }
+}

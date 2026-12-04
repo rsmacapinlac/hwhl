@@ -1,0 +1,14 @@
+---
+- name: reload nftables
+  become: true
+  ansible.builtin.systemd:
+    name: nftables
+    state: reloaded
+
+- name: restart hermes gateways
+  become: true
+  ansible.builtin.shell: |
+    runuser -l {{ item.name }} -c 'export XDG_RUNTIME_DIR=/run/user/$(id -u); {{ "/home/" ~ item.name ~ "/.local/bin/hermes" }} gateway restart'
+  loop: "{{ hermes_family_assistants }}"
+  loop_control:
+    label: "{{ item.name }}"

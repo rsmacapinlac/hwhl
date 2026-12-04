@@ -1,0 +1,33 @@
+---
+# Family AI assistants: one Linux account and one Hermes install per assistant,
+# each a Matrix bot. Plan: docs/family-assistants-plan.md
+
+# Hermes release every assistant is installed at (git tag and its commit)
+hermes_family_version: v0.23.5
+hermes_family_commit: a428f5344f777ccafe389c79d5b09384abef1437
+hermes_family_installer_url: https://hermes-agent.nousresearch.com/install.sh
+
+hermes_family_homeserver: "https://chat.{{ homelab_domain }}"
+
+# Assistants on this host. Per entry:
+#   name:          Linux account (also the secrets file name)
+#   matrix_user:   the bot's Matrix ID
+#   allowed_users: Matrix IDs allowed to trigger it
+#   allowed_rooms: room IDs (empty = any room; DMs are always allowed)
+#   require_mention: true for group rooms
+#   toolsets:      platform_toolsets.matrix
+hermes_family_assistants: []
+
+# --- Egress firewall (nftables) ---
+# Agents act on prompts that can carry prompt injection, so the VM may reach
+# the internet but not the rest of the LAN, except these.
+hermes_family_lan_cidrs:
+  - 10.0.0.0/8
+  - 172.16.0.0/12
+  - 192.168.0.0/16
+hermes_family_dns_servers: [10.1.0.2, 10.1.0.3, 10.1.0.4]
+# host:port pairs on the LAN the agents may use
+hermes_family_lan_allow:
+  - { addr: 10.1.0.36, port: 8888 }   # SearXNG on ritchie
+# Who may SSH in (control machines on the LAN)
+hermes_family_ssh_from: 10.1.0.0/24

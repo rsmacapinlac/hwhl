@@ -1,6 +1,6 @@
 # Family assistants (Hermes on Matrix) — plan
 
-Status: **Phase 1 done** (2026-12-04): VM 308 `assistants` is running on pve1. Phase 2 (pilot: Ritchie) is next.
+Status: **Phase 2 pilot live** (2026-12-04): `@ritchie-assistant` runs on VM 308 `assistants` (pve1) and answers Ritchie in an encrypted DM. Next: Phase 3 (spouse, then teens).
 
 ## Goal
 
@@ -18,7 +18,7 @@ GwenBot as a Hermes peer later; that is optional and not part of the first phase
 | OS | Ubuntu LTS cloud image, provisioned with cloud-init |
 | Isolation | One Linux account per assistant, each with its own Hermes install and owner-only `~/.hermes` (mode 0700). Family members get **no** SSH or shell login. |
 | Assistants | `ritchie`, `<spouse>`, `<teen1>`, `<teen2>` (private, one each) and `family` (shared) |
-| Matrix | One bot account per assistant (for example `@family-assistant:chat.macapinlac.network`). E2EE `required` (Linux has python-olm wheels). |
+| Matrix | One bot account per assistant with a **role-based, permanent ID** (`@ritchie-assistant`, `@family-assistant`, ...), because Matrix can't rename accounts. Each assistant's **name** is its display name plus its persona in `~/.hermes/SOUL.md`, and both can change any time. E2EE `required`; python-olm builds from source on Linux. |
 | Models | All assistants use **Ritchie's subscriptions**, at Ritchie's choice. ChatGPT (`openai-codex`) for everyone. The Claude subscription plugin only on Ritchie's own assistant, because consumer Claude plans are 18+. |
 | Family bot | Answers Ritchie, spouse and both teens, only in the family room, only when mentioned. Memory is shared by design; sessions stay per user (`group_sessions_per_user: true`). |
 
@@ -87,6 +87,23 @@ Done 2026-12-04. Notes for the next VM:
    a 0600 file. Store it with the other homelab secrets.
 5. Verify: an encrypted DM gets a reply, a non-allowed user is ignored, the firewall
    blocks LAN admin targets, and the assistant survives a VM reboot.
+
+Pilot notes (2026-12-04), now in `roles/hermes-family`:
+- Install from the installer **at the pinned commit**
+  (`raw.githubusercontent.com/NousResearch/hermes-agent/<commit>/scripts/install.sh`),
+  with `--non-interactive --skip-browser --skip-computer-use`. The site's
+  `install.sh` is newer than the release.
+- `hermes pm install --extra matrix` builds python-olm from source because there is
+  no Python 3.14 wheel. It needs `build-essential` and `cmake`.
+- The `ansible` user can only sudo to root, so per-user commands use `runuser -l`.
+  The gateway is a systemd user unit (`hermes gateway install`) with linger enabled.
+- On first start the bot sets up cross-signing and writes a recovery key file. Move
+  it into the secrets file as `MATRIX_RECOVERY_KEY`; the role then sets it in `.env`
+  and deletes the file.
+- Bot account: register it (not admin), log in once with the device name
+  "Hermes (assistants VM)", and store the user ID, password, token and device ID in
+  `homelab_config/ansible/files/config/hermes-family/<name>.env` (mode 0600).
+- No Synapse rate-limit override was needed for a single DM.
 
 ### Phase 3 — Spouse, then teens
 

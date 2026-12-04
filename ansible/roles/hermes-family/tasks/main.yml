@@ -1,0 +1,45 @@
+---
+- name: Install system packages
+  become: true
+  ansible.builtin.apt:
+    name:
+      - git
+      - curl
+      - tar
+      - coreutils
+      - libatomic1   # Hermes' managed Node.js links it
+      - build-essential  # python-olm (Matrix E2EE) builds from source
+      - cmake
+      - nftables
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+# --- Egress firewall ---
+- name: Write nftables ruleset
+  become: true
+  ansible.builtin.template:
+    src: nftables.conf.j2
+    dest: /etc/nftables.conf
+    owner: root
+    group: root
+    mode: '0644'
+    validate: nft -c -f %s
+  notify: reload nftables
+
+- name: Enable nftables
+  become: true
+  ansible.builtin.systemd:
+    name: nftables
+    enabled: true
+    state: started
+
+- name: Apply the ruleset now
+  ansible.builtin.meta: flush_handlers
+
+- name: Set up assistants
+  ansible.builtin.include_tasks: assistant.yml
+  loop: "{{ hermes_family_assistants }}"
+  loop_control:
+    loop_var: assistant
+    label: "{{ assistant.name }}"

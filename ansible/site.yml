@@ -514,3 +514,11 @@
       tags:
         - synapse
         - matrix
+
+# Family AI assistants (Hermes on Matrix), docs/family-assistants-plan.md
+- hosts: "hermes_family"
+  remote_user: ansible
+  roles:
+    - role: hermes-family
+      tags:
+        - hermes-family

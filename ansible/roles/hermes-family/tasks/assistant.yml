@@ -1,0 +1,155 @@
+---
+# One assistant: a locked Linux account with its own Hermes install, running
+# a Matrix gateway as a systemd user service. Loop var: `assistant`.
+#
+# The ansible user may only sudo to root, so commands run as the assistant's
+# account through `runuser -l`.
+
+- name: "{{ assistant.name }} | set facts"
+  ansible.builtin.set_fact:
+    _home: "/home/{{ assistant.name }}"
+    _hermes: "/home/{{ assistant.name }}/.local/bin/hermes"
+    _secrets: "{{ playbook_dir }}/../homelab_config/ansible/files/config/hermes-family/{{ assistant.name }}.env"
+
+- name: "{{ assistant.name }} | check the Matrix secrets file exists"
+  ansible.builtin.stat:
+    path: "{{ _secrets }}"
+  register: _secrets_stat
+  delegate_to: localhost
+  become: false
+
+- name: "{{ assistant.name }} | fail without Matrix secrets"
+  ansible.builtin.fail:
+    msg: |
+      {{ _secrets }} is missing. Create the bot account and its token first
+      (see docs/family-assistants-plan.md, Phase 2).
+  when: not _secrets_stat.stat.exists
+
+# --- Account ---
+- name: "{{ assistant.name }} | create the locked account"
+  become: true
+  ansible.builtin.user:
+    name: "{{ assistant.name }}"
+    shell: /bin/bash
+    password_lock: true
+    create_home: true
+  register: _user
+
+- name: "{{ assistant.name }} | keep the home private"
+  become: true
+  ansible.builtin.file:
+    path: "{{ _home }}"
+    mode: '0700'
+
+- name: "{{ assistant.name }} | keep user services running while logged out"
+  become: true
+  ansible.builtin.command: loginctl enable-linger {{ assistant.name }}
+  args:
+    creates: "/var/lib/systemd/linger/{{ assistant.name }}"
+
+# --- Hermes install (pinned) ---
+- name: "{{ assistant.name }} | check for an existing Hermes install"
+  become: true
+  ansible.builtin.stat:
+    path: "{{ _hermes }}"
+  register: _hermes_bin
+
+- name: "{{ assistant.name }} | install Hermes {{ hermes_family_version }}"
+  become: true
+  ansible.builtin.shell: |
+    runuser -l {{ assistant.name }} -c '
+      set -e
+      curl -fsSL -o ~/hermes-install.sh https://raw.githubusercontent.com/NousResearch/hermes-agent/{{ hermes_family_commit }}/scripts/install.sh
+      bash ~/hermes-install.sh --commit {{ hermes_family_commit }} --non-interactive --skip-browser --skip-computer-use > ~/hermes-install.log 2>&1
+      rm -f ~/hermes-install.sh'
+  when: not _hermes_bin.stat.exists
+
+# Linux needs the matrix extra; python-olm has no Python 3.14 wheel and is
+# built from source (build-essential, cmake)
+- name: "{{ assistant.name }} | install the Matrix extra (E2EE)"
+  become: true
+  ansible.builtin.shell: |
+    runuser -l {{ assistant.name }} -c '{{ _hermes }} pm install --extra matrix'
+  register: _matrix_extra
+  # pm install is a no-op when the extra is already in the venv
+  changed_when: false
+
+# --- Hermes config ---
+- name: "{{ assistant.name }} | read current settings"
+  become: true
+  ansible.builtin.shell: |
+    runuser -l {{ assistant.name }} -c '{{ _hermes }} config get {{ item.key }}'
+  loop: "{{ _settings | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  vars:
+    _settings:
+      model.provider: "{{ assistant.model_provider | default('openai-codex') }}"
+      model.default: "{{ assistant.model | default('gpt-6.1-sol') }}"
+      platform_toolsets.matrix: "[{{ assistant.toolsets | join(', ') }}]"
+      group_sessions_per_user: "true"
+  register: _current
+  changed_when: false
+
+- name: "{{ assistant.name }} | apply settings"
+  become: true
+  ansible.builtin.shell: |
+    runuser -l {{ assistant.name }} -c '{{ _hermes }} config set {{ item.item.key }} "{{ item.item.value }}"'
+  loop: "{{ _current.results }}"
+  loop_control:
+    label: "{{ item.item.key }}"
+  # config get prints lists as YAML lines and scalars as-is; compare parsed
+  when: (item.stdout | from_yaml) != (item.item.value | from_yaml)
+  notify: restart hermes gateways
+
+# --- Matrix credentials and policy (.env) ---
+- name: "{{ assistant.name }} | Matrix settings in .env"
+  become: true
+  ansible.builtin.lineinfile:
+    path: "{{ _home }}/.hermes/.env"
+    regexp: "^{{ item.key }}="
+    line: "{{ item.key }}={{ item.value }}"
+    owner: "{{ assistant.name }}"
+    group: "{{ assistant.name }}"
+    mode: '0600'
+    create: true
+  loop: "{{ (_matrix_env | combine(_recovery)) | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  no_log: true
+  vars:
+    _s: "{{ dict(lookup('ansible.builtin.file', _secrets).splitlines() | select('match', '^[A-Z_]+=') | map('split', '=', 1)) }}"
+    _matrix_env:
+      MATRIX_HOMESERVER: "{{ hermes_family_homeserver }}"
+      MATRIX_USER_ID: "{{ _s.MATRIX_USER_ID }}"
+      MATRIX_ACCESS_TOKEN: "{{ _s.MATRIX_ACCESS_TOKEN }}"
+      MATRIX_DEVICE_ID: "{{ _s.MATRIX_DEVICE_ID }}"
+      MATRIX_ALLOWED_USERS: "{{ assistant.allowed_users | join(',') }}"
+      MATRIX_ALLOWED_ROOMS: "{{ assistant.allowed_rooms | default([]) | join(',') }}"
+      MATRIX_REQUIRE_MENTION: "{{ assistant.require_mention | default(true) | string | lower }}"
+      MATRIX_E2EE_MODE: required
+      MATRIX_RECOVERY_KEY_OUTPUT_FILE: "{{ _home }}/.hermes/matrix-recovery-key.txt"
+    # After first start, copy the generated key into the secrets file as
+    # MATRIX_RECOVERY_KEY so restarts can re-sign the bot's device
+    _recovery: "{{ {'MATRIX_RECOVERY_KEY': _s.MATRIX_RECOVERY_KEY} if 'MATRIX_RECOVERY_KEY' in _s else {} }}"
+  notify: restart hermes gateways
+
+- name: "{{ assistant.name }} | remove the generated recovery key once it is stored"
+  become: true
+  ansible.builtin.file:
+    path: "{{ _home }}/.hermes/matrix-recovery-key.txt"
+    state: absent
+  when: "'MATRIX_RECOVERY_KEY=' in lookup('ansible.builtin.file', _secrets)"
+
+# --- Gateway service (systemd user unit) ---
+- name: "{{ assistant.name }} | check for the gateway service"
+  become: true
+  ansible.builtin.stat:
+    path: "{{ _home }}/.config/systemd/user/hermes-gateway.service"
+  register: _unit
+
+- name: "{{ assistant.name }} | install the gateway as a user service"
+  become: true
+  ansible.builtin.shell: |
+    runuser -l {{ assistant.name }} -c 'export XDG_RUNTIME_DIR=/run/user/$(id -u); {{ _hermes }} gateway install'
+  when: not _unit.stat.exists
