@@ -506,3 +506,11 @@
     - role: vikunja
       tags:
         - vikunja
+
+- hosts: "synapse"
+  remote_user: ansible
+  roles:
+    - role: synapse
+      tags:
+        - synapse
+        - matrix

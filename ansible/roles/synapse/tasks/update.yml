@@ -1,0 +1,39 @@
+---
+# Update tasks for Synapse
+# Pulls latest image and recreates container
+# Run via: ansible-playbook maintenance.yml
+
+- name: Update synapse containers with latest image
+  community.docker.docker_compose_v2:
+    project_src: /data/services/synapse
+    files:
+      - compose.yml
+    pull: always
+    recreate: always
+    remove_orphans: false
+  register: compose_update
+  ignore_errors: true
+
+- name: Wait for synapse containers to be running
+  community.docker.docker_container_info:
+    name: synapse
+  register: synapse_status
+  until: synapse_status.container.State.Running | default(false)
+  retries: 5
+  delay: 2
+  when: compose_update is succeeded
+
+- name: Display update status
+  debug:
+    msg: "Synapse has been updated and is running"
+  when: compose_update is succeeded
+
+- name: Display skip message when service unavailable
+  debug:
+    msg: "Skipped synapse update - service unavailable or update failed"
+  when: compose_update is failed
+
+- name: Remove dangling synapse images
+  command: docker image prune -f
+  changed_when: true
+  when: compose_update is succeeded

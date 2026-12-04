@@ -57,3 +57,4 @@ managed_hosts:
     whisper:
     postiz:
     vikunja:
+    synapse:

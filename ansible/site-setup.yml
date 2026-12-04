@@ -519,3 +519,12 @@
       include_tasks: roles/vikunja/tasks/setup.yml
       run_once: true
       when: groups['vikunja'] is defined and groups['vikunja'] | length > 0
+
+- name: "Setup Synapse"
+  hosts: synapse
+  connection: local
+  tasks:
+    - name: "Run Synapse setup if group exists"
+      include_tasks: roles/synapse/tasks/setup.yml
+      run_once: true
+      when: groups['synapse'] is defined and groups['synapse'] | length > 0

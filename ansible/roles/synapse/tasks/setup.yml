@@ -1,0 +1,40 @@
+---
+# Setup tasks for Synapse secrets creation
+# Run via: ansible-playbook site-setup.yml
+
+- name: Create synapse config directory locally
+  file:
+    path: "{{ playbook_dir }}/../homelab_config/ansible/files/config/synapse"
+    state: directory
+    mode: '0755'
+  delegate_to: 127.0.0.1
+  become: false
+
+- name: Check if secrets file already exists
+  stat:
+    path: "{{ playbook_dir }}/../homelab_config/ansible/files/config/synapse/secrets.yml"
+  register: synapse_secrets_file
+  delegate_to: 127.0.0.1
+  become: false
+
+- name: Create secrets file from template
+  template:
+    src: "{{ playbook_dir }}/roles/synapse/templates/secrets.yml.j2"
+    dest: "{{ playbook_dir }}/../homelab_config/ansible/files/config/synapse/secrets.yml"
+    mode: '0600'
+  when: not synapse_secrets_file.stat.exists
+  delegate_to: 127.0.0.1
+  become: false
+
+- name: Display setup instructions
+  debug:
+    msg: |
+      Synapse secrets created at: {{ playbook_dir }}/../homelab_config/ansible/files/config/synapse/secrets.yml
+
+      Sign-up requires a registration token. After deploying (ansible-playbook site.yml --limit synapse),
+      create your admin account on the host with:
+        docker exec -it synapse register_new_matrix_user -c /data/homeserver.yaml -a http://localhost:8008
+      then create invite tokens with the admin API (/_synapse/admin/v1/registration_tokens/new).
+  when: not synapse_secrets_file.stat.exists
+  delegate_to: 127.0.0.1
+  become: false

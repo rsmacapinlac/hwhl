@@ -1,0 +1,27 @@
+{
+    "default_server_config": {
+        "m.homeserver": {
+            "base_url": "{{ synapse_public_baseurl | regex_replace('/$', '') }}",
+            "server_name": "{{ synapse_server_name }}"
+        }
+    },
+    "disable_custom_urls": true,
+    "disable_guests": true,
+    "disable_3pid_login": false,
+    "brand": "Element",
+    "integrations_ui_url": null,
+    "integrations_rest_url": null,
+    "integrations_widgets_urls": [],
+    "element_call": {
+        "disable": true
+    },
+    "room_directory": {
+        "servers": ["{{ synapse_server_name }}"]
+    },
+    "setting_defaults": {
+        "UIFeature.voip": false,
+        "UIFeature.registration": {{ synapse_registration_requires_token | lower }},
+        "UIFeature.widgets": false
+    },
+    "show_labs_settings": false
+}

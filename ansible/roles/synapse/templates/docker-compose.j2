@@ -1,0 +1,56 @@
+---
+# Private Matrix homeserver. No Traefik labels: it is reached only through
+# edge Traefik (homelab_config/hosts/edge/traefik/external.yml), which
+# forwards client paths to synapse_port and the rest to Element Web.
+services:
+  synapse:
+    container_name: synapse
+    image: matrixdotorg/synapse:{{ synapse_version }}
+    ports:
+      - {{ synapse_port }}:8008
+    environment:
+      - SYNAPSE_CONFIG_PATH=/data/homeserver.yaml
+      - TZ={{ timezone | default('America/Vancouver') }}
+    volumes:
+      - {{ synapse_data_path }}/data:/data
+    depends_on:
+      synapse-db:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - synapse-internal
+
+  synapse-db:
+    container_name: synapse-db
+    image: postgres:{{ synapse_postgres_version }}
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+      - POSTGRES_DB=${POSTGRES_DB}
+      # Synapse refuses to start on a database without C collation
+      - POSTGRES_INITDB_ARGS=--encoding=UTF-8 --lc-collate=C --lc-ctype=C
+    volumes:
+      - {{ synapse_data_path }}/postgres:/var/lib/postgresql/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -d $${POSTGRES_DB} -U $${POSTGRES_USER}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - synapse-internal
+
+  element-web:
+    container_name: element-web
+    image: vectorim/element-web:{{ synapse_element_version }}
+    ports:
+      - {{ synapse_element_port }}:80
+    volumes:
+      - /data/services/synapse/element-config.json:/app/config.json:ro
+    restart: unless-stopped
+    networks:
+      - synapse-internal
+
+networks:
+  synapse-internal:
+    driver: bridge

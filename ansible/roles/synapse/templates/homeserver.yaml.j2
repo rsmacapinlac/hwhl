@@ -1,0 +1,88 @@
+# Managed by Ansible (roles/synapse). Private, non-federated homeserver.
+# Docs: https://element-hq.github.io/synapse/latest/usage/configuration/config_documentation.html
+
+server_name: "{{ synapse_server_name }}"
+public_baseurl: "{{ synapse_public_baseurl }}"
+pid_file: /data/homeserver.pid
+report_stats: false
+
+listeners:
+  # Client API only: no "federation" resource, so /_matrix/federation and
+  # /_matrix/key are not served. Also serves /.well-known/matrix/client.
+  - port: 8008
+    type: http
+    tls: false
+    bind_addresses: ['0.0.0.0']
+    x_forwarded: true
+    resources:
+      - names: [client]
+        compress: false
+
+database:
+  name: psycopg2
+  args:
+    user: synapse
+    password: "{{ synapse_postgres_password }}"
+    dbname: synapse
+    host: synapse-db
+    cp_min: 5
+    cp_max: 10
+
+log_config: /data/log.config
+media_store_path: /data/media_store
+# Created on first start if missing; it is backed up with /data/containers
+signing_key_path: /data/signing.key
+
+# --- No federation ---
+federation_domain_whitelist: []
+# Don't fetch keys from matrix.org
+trusted_key_servers: []
+suppress_key_server_warning: true
+allow_public_rooms_over_federation: false
+allow_profile_lookup_over_federation: false
+allow_device_name_lookup_over_federation: false
+# The room directory needs a login
+allow_public_rooms_without_auth: false
+
+# --- Accounts ---
+{% if synapse_registration_requires_token %}
+# Invite-style sign-up: registration is open only to holders of a token
+# created with the admin API (/_synapse/admin/v1/registration_tokens/new)
+enable_registration: true
+registration_requires_token: true
+{% else %}
+enable_registration: false
+{% endif %}
+# register_new_matrix_user (admin CLI) works either way via the shared secret
+registration_shared_secret: "{{ synapse_registration_shared_secret }}"
+macaroon_secret_key: "{{ synapse_macaroon_secret_key }}"
+form_secret: "{{ synapse_form_secret }}"
+# Let family members find each other by name
+user_directory:
+  enabled: true
+  search_all_users: true
+
+# --- Media ---
+max_upload_size: {{ synapse_max_upload_size }}
+# Link previews would make the server fetch arbitrary URLs
+url_preview_enabled: false
+
+# --- Push ---
+# Mobile push goes through each app's push gateway; send only the event and
+# room IDs, never message text or sender names
+push:
+  include_content: false
+
+{% if synapse_smtp_host is defined %}
+# --- Email (password resets) ---
+email:
+  smtp_host: "{{ synapse_smtp_host }}"
+  smtp_port: {{ synapse_smtp_port }}
+  smtp_user: "{{ synapse_smtp_username }}"
+  smtp_pass: "{{ synapse_smtp_password }}"
+  force_tls: {{ (synapse_smtp_port | int == 465) | lower }}
+  require_transport_security: true
+  notif_from: "Family Chat <{{ synapse_smtp_sender }}>"
+  app_name: Family Chat
+  enable_notifs: false
+{% endif %}

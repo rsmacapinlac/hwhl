@@ -1,0 +1,27 @@
+---
+# Synapse (Matrix homeserver) + Element Web, private and non-federated.
+# Docs: https://element-hq.github.io/synapse/latest/usage/configuration/config_documentation.html
+
+# server_name is permanent: it is part of every user ID (@name:<server_name>)
+# and cannot be changed later without wiping the database.
+synapse_server_name: "chat.{{ homelab_domain }}"
+# Public URL clients reach (edge Traefik -> this host)
+synapse_public_baseurl: "https://{{ synapse_server_name }}/"
+
+# Host ports (edge routes /_matrix, /_synapse/client and /.well-known/matrix
+# to synapse_port, everything else on the hostname to element_port)
+synapse_port: 8008
+synapse_element_port: 8087
+
+# Sign-up only with a registration token (invite-style). false = closed;
+# accounts then come only from register_new_matrix_user.
+synapse_registration_requires_token: true
+
+# Cloudflare's proxy rejects request bodies over 100 MB
+synapse_max_upload_size: 100M
+
+synapse_version: latest
+synapse_element_version: latest
+synapse_postgres_version: 16-alpine
+
+synapse_data_path: /data/containers/synapse

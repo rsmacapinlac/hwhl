@@ -587,6 +587,16 @@
       tags:
         - vikunja
 
+- hosts: "synapse"
+  remote_user: ansible
+  tasks:
+    - name: "Update Synapse"
+      include_tasks: roles/synapse/tasks/update.yml
+      when: groups['synapse'] is defined and groups['synapse'] | length > 0
+      tags:
+        - synapse
+        - matrix
+
 - hosts: 'managed_hosts'
   remote_user: ansible
   tasks:
