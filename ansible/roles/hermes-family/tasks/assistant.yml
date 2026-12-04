@@ -74,6 +74,114 @@
   # pm install is a no-op when the extra is already in the venv
   changed_when: false
 
+# --- Bot repository (macapinlac-assistant-skills ADR 0007) ---
+- name: "{{ assistant.name }} | bot repo"
+  when: assistant.bot_repo is defined
+  block:
+    - name: "{{ assistant.name }} | create ~/.ssh"
+      become: true
+      ansible.builtin.file:
+        path: "{{ _home }}/.ssh"
+        state: directory
+        owner: "{{ assistant.name }}"
+        group: "{{ assistant.name }}"
+        mode: '0700'
+
+    - name: "{{ assistant.name }} | create the bot repo deploy key"
+      become: true
+      community.crypto.openssh_keypair:
+        path: "{{ _home }}/.ssh/{{ assistant.bot_repo }}"
+        type: ed25519
+        owner: "{{ assistant.name }}"
+        group: "{{ assistant.name }}"
+        comment: "{{ assistant.name }}@{{ inventory_hostname_short }} {{ assistant.bot_repo }}"
+      register: _bot_key
+
+    - name: "{{ assistant.name }} | use that key for GitHub"
+      become: true
+      ansible.builtin.blockinfile:
+        path: "{{ _home }}/.ssh/config"
+        create: true
+        owner: "{{ assistant.name }}"
+        group: "{{ assistant.name }}"
+        mode: '0600'
+        marker: "# {mark} hermes-family: {{ assistant.bot_repo }}"
+        block: |
+          Host github.com
+            IdentityFile ~/.ssh/{{ assistant.bot_repo }}
+            IdentitiesOnly yes
+
+    - name: "{{ assistant.name }} | register the deploy key"
+      ansible.builtin.include_tasks: deploy_key.yml
+      vars:
+        _dk_repo: "{{ hermes_family_github_owner }}/{{ assistant.bot_repo }}"
+        _dk_title: "{{ inventory_hostname_short }} {{ assistant.name }}{{ ' (write)' if assistant.bot_repo_push | default(false) else ' (read-only)' }}"
+        _dk_pubkey: "{{ _bot_key.public_key }}"
+        _dk_write: "{{ assistant.bot_repo_push | default(false) }}"
+
+    # Cloned once and never reset: the assistant may commit and push to it
+    - name: "{{ assistant.name }} | clone the bot repo"
+      become: true
+      ansible.builtin.shell: |
+        runuser -l {{ assistant.name }} -c 'mkdir -p ~/workspace && git clone -q git@github.com:{{ hermes_family_github_owner }}/{{ assistant.bot_repo }}.git ~/workspace/{{ assistant.bot_repo }}'
+      args:
+        creates: "{{ _home }}/workspace/{{ assistant.bot_repo }}/.git"
+
+    # Picks up commits made elsewhere; never touches local changes or diverged history
+    - name: "{{ assistant.name }} | fast-forward the bot repo when it is clean"
+      become: true
+      ansible.builtin.shell: |
+        runuser -l {{ assistant.name }} -c '
+          cd ~/workspace/{{ assistant.bot_repo }}
+          [ -n "$(git status --porcelain)" ] && { echo "skipped: local changes"; exit 0; }
+          before=$(git rev-parse HEAD)
+          git pull -q --ff-only || { echo "skipped: not a fast-forward"; exit 0; }
+          [ "$before" != "$(git rev-parse HEAD)" ] && echo updated || true'
+      register: _bot_pull
+      changed_when: "'updated' in _bot_pull.stdout"
+
+    - name: "{{ assistant.name }} | commit identity for the bot repo"
+      become: true
+      ansible.builtin.shell: |
+        runuser -l {{ assistant.name }} -c '
+          cd ~/workspace/{{ assistant.bot_repo }}
+          want_name="{{ assistant.display_name | default(assistant.name) }}"
+          want_email="{{ assistant.name }}-assistant@noreply.{{ homelab_domain }}"
+          [ "$(git config --local user.name)" = "$want_name" ] && [ "$(git config --local user.email)" = "$want_email" ] && exit 0
+          git config --local user.name "$want_name"
+          git config --local user.email "$want_email"
+          echo updated'
+      register: _git_identity
+      changed_when: "'updated' in _git_identity.stdout"
+
+    - name: "{{ assistant.name }} | keep the bot repo owned by its account"
+      become: true
+      ansible.builtin.file:
+        path: "{{ _home }}/workspace"
+        owner: "{{ assistant.name }}"
+        group: "{{ assistant.name }}"
+        recurse: true
+
+# --- Google Workspace (Hermes' bundled google-workspace skill; ADR 0008) ---
+# One household OAuth client (Desktop app); each person signs in their own assistant
+- name: "{{ assistant.name }} | Google Workspace"
+  when: assistant.google_workspace | default(false)
+  block:
+    - name: "{{ assistant.name }} | install Hermes' Google extra"
+      become: true
+      ansible.builtin.shell: |
+        runuser -l {{ assistant.name }} -c '{{ _hermes }} pm install --extra google'
+      changed_when: false
+
+    - name: "{{ assistant.name }} | install the household OAuth client"
+      become: true
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../homelab_config/ansible/files/config/hermes-family/google_client_secret.json"
+        dest: "{{ _home }}/.hermes/google_client_secret.json"
+        owner: "{{ assistant.name }}"
+        group: "{{ assistant.name }}"
+        mode: '0600'
+
 # --- Hermes config ---
 - name: "{{ assistant.name }} | read current settings"
   become: true
@@ -88,6 +196,11 @@
       model.default: "{{ assistant.model | default('gpt-6.1-sol') }}"
       platform_toolsets.matrix: "[{{ assistant.toolsets | join(', ') }}]"
       group_sessions_per_user: "true"
+      # Hermes' built-in web_search on the household SearXNG (SEARXNG_URL in skill_env)
+      web.search_backend: "{{ assistant.web_search_backend | default('searxng') }}"
+      skills.external_dirs: >-
+        [{{ ((assistant.skill_tiers | default(['core'])) | map('regex_replace', '^', hermes_family_skills_dir ~ '/') | list
+            + ([_home ~ '/workspace/' ~ assistant.bot_repo ~ '/skills'] if assistant.bot_repo is defined else [])) | join(', ') }}]
   register: _current
   changed_when: false
 
@@ -113,7 +226,7 @@
     group: "{{ assistant.name }}"
     mode: '0600'
     create: true
-  loop: "{{ (_matrix_env | combine(_recovery)) | dict2items }}"
+  loop: "{{ (_matrix_env | combine(_recovery) | combine(assistant.skill_env | default({})) | combine(_skill_secrets)) | dict2items }}"
   loop_control:
     label: "{{ item.key }}"
   no_log: true
@@ -132,6 +245,8 @@
     # After first start, copy the generated key into the secrets file as
     # MATRIX_RECOVERY_KEY so restarts can re-sign the bot's device
     _recovery: "{{ {'MATRIX_RECOVERY_KEY': _s.MATRIX_RECOVERY_KEY} if 'MATRIX_RECOVERY_KEY' in _s else {} }}"
+    # Skill secrets named in skill_secrets, copied from the secrets file when present
+    _skill_secrets: "{{ dict(_s | dict2items | selectattr('key', 'in', assistant.skill_secrets | default([])) | map(attribute='key') | zip(_s | dict2items | selectattr('key', 'in', assistant.skill_secrets | default([])) | map(attribute='value'))) }}"
   notify: restart hermes gateways
 
 - name: "{{ assistant.name }} | remove the generated recovery key once it is stored"
@@ -140,6 +255,71 @@
     path: "{{ _home }}/.hermes/matrix-recovery-key.txt"
     state: absent
   when: "'MATRIX_RECOVERY_KEY=' in lookup('ansible.builtin.file', _secrets)"
+
+# --- Identity: persona and display name (both renameable; the Matrix ID is not) ---
+- name: "{{ assistant.name }} | check for a persona file"
+  ansible.builtin.stat:
+    path: "{{ _soul }}"
+  register: _soul_stat
+  delegate_to: localhost
+  become: false
+  vars:
+    _soul: "{{ playbook_dir }}/../homelab_config/ansible/files/config/hermes-family/{{ assistant.name }}.SOUL.md"
+
+- name: "{{ assistant.name }} | install the persona (SOUL.md) from homelab_config"
+  become: true
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../homelab_config/ansible/files/config/hermes-family/{{ assistant.name }}.SOUL.md"
+    dest: "{{ _home }}/.hermes/SOUL.md"
+    owner: "{{ assistant.name }}"
+    group: "{{ assistant.name }}"
+    mode: '0600'
+  when:
+    - assistant.bot_repo is not defined
+    - _soul_stat.stat.exists
+  notify: restart hermes gateways
+
+# ADR 0007: the bootstrap template lives in the bot repo
+- name: "{{ assistant.name }} | install the Hermes bootstrap (SOUL.md) from the bot repo"
+  become: true
+  ansible.builtin.copy:
+    src: "{{ _home }}/workspace/{{ assistant.bot_repo }}/operations/hermes/SOUL.md"
+    remote_src: true
+    dest: "{{ _home }}/.hermes/SOUL.md"
+    owner: "{{ assistant.name }}"
+    group: "{{ assistant.name }}"
+    mode: '0600'
+  when: assistant.bot_repo is defined
+  notify: restart hermes gateways
+
+- name: "{{ assistant.name }} | read the Matrix display name"
+  ansible.builtin.uri:
+    url: "{{ hermes_family_homeserver }}/_matrix/client/v3/profile/{{ assistant.matrix_user | urlencode | replace('@', '%40') | replace(':', '%3A') }}/displayname"
+    return_content: true
+    status_code: [200, 404]
+  register: _displayname
+  delegate_to: localhost
+  become: false
+  when: assistant.display_name is defined
+
+- name: "{{ assistant.name }} | set the Matrix display name"
+  ansible.builtin.uri:
+    url: "{{ hermes_family_homeserver }}/_matrix/client/v3/profile/{{ assistant.matrix_user | urlencode | replace('@', '%40') | replace(':', '%3A') }}/displayname"
+    method: PUT
+    headers:
+      Authorization: "Bearer {{ _token }}"
+    body_format: json
+    body:
+      displayname: "{{ assistant.display_name }}"
+  delegate_to: localhost
+  become: false
+  no_log: true
+  changed_when: true
+  vars:
+    _token: "{{ (lookup('ansible.builtin.file', _secrets).splitlines() | select('match', '^MATRIX_ACCESS_TOKEN=') | first).split('=', 1)[1] }}"
+  when:
+    - assistant.display_name is defined
+    - (_displayname.json | default({})).displayname | default('') != assistant.display_name
 
 # --- Gateway service (systemd user unit) ---
 - name: "{{ assistant.name }} | check for the gateway service"

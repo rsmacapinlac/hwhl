@@ -123,6 +123,126 @@ four, then `/sethome` in the room for reminders.
   `platforms/matrix/store/crypto.db` breaks the bot's E2EE identity.
 - Health: add the VM and per-user gateway services to the weekly check.
 
+## Repositories: one per assistant, plus shared skills (planned 2026-12-04)
+
+Follows GwenBot's ADR 0006 pattern: canonical content lives in Git, Hermes loads
+skills through `skills.external_dirs`, and each profile gets a thin `SOUL.md`
+bootstrap that points at the bot repo.
+
+| Repo (private, GitHub `rsmacapinlac/`) | Holds | Assistant access |
+|---|---|---|
+| `macapinlac-assistant-skills` | Generic skills shared by every assistant, plus its own Hermes-only ADRs (revisited from GwenBot's 0001-0006: Hermes-native credentials and frontmatter, Node runtime, tiered layout, read-only checkout, bot-repo integration) | **Read-only to every assistant.** Changes go through reviewed commits. |
+| `norabot` | Nora's `AGENTS.md`, `SOUL.md`, `IDENTITY.md`, `USER.md` (Ritchie), `MEMORY.md`, `operations/hermes/SOUL.md` bootstrap, Nora-only `skills/` | **Nora may commit and push** with a deploy key for this repo only, like Gwen's standing authorization for `gwenbot`. |
+| `<name>bot`, one per later assistant | That assistant's identity and user context | Each deploy key reaches only its own repo, so one assistant can't read another's context or memory. |
+| `gwenbot` (existing) | Gwen: Ritchie's personal assistant, agent-agnostic (Claude Code, Pi, Codex, Hermes) | **Unchanged and independent.** Gwen does not depend on Hermes or load the shared repo. |
+
+Skills **copied** from `gwenbot` as starting points (first pass): `searxng`, then
+`nextcloud`, `outline`, `freshrss`, `tubearchivist`. Each copy is rewritten to the shared
+repo's Hermes-only ADRs (Hermes-native credentials, frontmatter and layout) and loses
+Gwen-specific values (for example the Nextcloud skill's `Apps/Hermes - Gwenbot` folder).
+Gwen keeps her own copies and ADRs unchanged.
+
+On the VM:
+- `/opt/macapinlac-assistant-skills`: one root-owned checkout at a pinned commit, updated by
+  Ansible. Hermes can rewrite skills in writable external dirs, so the assistants
+  must not be able to write here.
+- Group the shared repo into folders (`core/` for everyone, `adult/` for skills like
+  Vaultwarden). Each assistant's `skills.external_dirs` lists only its folders.
+  Credentials (one set per assistant, ADR 0001) remain the real access control.
+- `~/workspace/<name>bot`: each assistant's own clone, writable by that account.
+  `skills.external_dirs` adds its `skills/`. The role deploys
+  `operations/hermes/SOUL.md` from it as `~/.hermes/SOUL.md`, replacing the
+  `homelab_config` persona file.
+- Egress: GitHub over HTTPS/SSH is internet traffic, so the firewall already allows it.
+
+The pilot `@ritchie-assistant` is **Nora** (display name and persona from `norabot`).
+
+Order of work: create the empty repos and deploy keys, scaffold `norabot` from
+GwenBot's structure (identity and context only, no copied memory), scaffold
+`macapinlac-assistant-skills` with Hermes-only ADRs, copy `searxng` first, then point Nora at both.
+
+### Status (2026-12-04)
+
+Done:
+- `rsmacapinlac/macapinlac-assistant-skills` (private): Hermes-only ADRs 0001-0008 and
+  `core/nextcloud`. Checked out read-only at `/opt/macapinlac-assistant-skills`, pinned in
+  `roles/hermes-family` (`hermes_family_skills_version`).
+- `rsmacapinlac/norabot` (private): Nora's identity, user context, memory, bootstrap, and
+  `skills/bluebubbles` (Ritchie's iMessage via the Mac mini's BlueBubbles, read-only helper,
+  sends only with approval). Nora pushes with a write deploy key; the role only fast-forwards a
+  clean clone.
+- Search: Hermes' built-in `web_search` with `web.search_backend: searxng` (ADR 0008). The
+  `gwenbot` `searxng` skill was **not** migrated: Hermes reserves `SEARXNG_URL` and won't pass it
+  to skills.
+- Nextcloud: account `nora` (display name "Nora (assistant)") with an app password in Nora's
+  secrets. **Ritchie shares the folders Nora should use with `nora`.**
+- Firewall: per-account `lan_allow` (nftables `meta skuid`). Only Nora's account reaches
+  BlueBubbles (10.1.0.231:1234).
+- Vikunja: shared `core/vikunja` skill (migrated from `gwenbot`'s `todo`, renamed to avoid Hermes'
+  built-in `todo` tool). Nora uses a scoped API token on **Ritchie's own account** (his choice):
+  it can't delete projects or labels but **can delete tasks** (accepted 2026-12-04; the skill
+  forbids deletes). Family assistants get their own Vikunja accounts.
+- Gmail and Google Calendar: Hermes' bundled `google-workspace` skill (ADR 0008; Gwen's `gog`
+  skills not migrated). macapinlac.com is Google Workspace. Nora uses **Gwen's existing OAuth
+  client** (Ritchie's choice; the two can't be revoked separately). The client file is in
+  `homelab_config/.../hermes-family/google_client_secret.json`; the role copies it when
+  `google_workspace: true`. Each person signs in their own assistant once with the skill's
+  `setup.py --auth-url` / `--auth-code`. In v0.23.5, `setup.py` ignores the documented
+  `--services` option and requests Gmail, Calendar, Drive, Docs, Sheets and Contacts; narrow it on
+  Google's consent screen if offered. Nora's sign-in granted all of them, and her rules limit her
+  to Gmail and Calendar. On demand only; sends and event changes only on approval.
+
+Hermes lessons:
+- Hermes blocks its provider and platform variables (`SEARXNG_URL`, `BLUEBUBBLES_*`, ...) from
+  skill passthrough. Skills use their own names (`IMESSAGE_BB_*`).
+- Skill variables must be both declared in `required_environment_variables` and present in
+  `~/.hermes/.env` (`skill_env` / `skill_secrets` in the inventory).
+
+## Nextcloud: one account per assistant
+
+Each assistant gets **its own Nextcloud account** on `nc.macapinlac.network` (for
+example `assistant-<name>`), with an app password in that assistant's secrets file.
+People share the folders their assistant may use with that account; an assistant
+never holds a person's own credentials. The teens' assistants see only what the
+teens share. Nextcloud is reached through its public hostname (Cloudflare and edge),
+which the egress firewall already allows.
+
+Every public `*.macapinlac.network` service is reachable from the VM this way. The
+LAN firewall does not protect them; their own logins do.
+
+## Moving GwenBot to the VM (dropped, 2026-12-04)
+
+Ritchie is considering decommissioning GwenBot's Hermes on the Mac mini and running
+her on this VM. Status: **dropped.** Gwen remains Ritchie's personal assistant, agent-agnostic and not dependent on Hermes, so she is not moving. Notes kept for reference:
+
+- **iMessage stays on the Mac.** The BlueBubbles server needs macOS. Update the
+  `bluebubbles` skill to call the Mac mini (`http://10.1.0.231:1234`) instead of
+  localhost, and allow that address in Gwen's egress rules. The Mac mini keeps this
+  job, so it is not fully decommissioned.
+- **Lost on Linux:** computer use, Apple Notes, Reminders and Find My skills, and
+  the Mac-side keep-awake and nightly-reboot setup. Check Conduit.
+- **Per-account egress rules.** nftables matches the sending account
+  (`meta skuid`), so Gwen's account can reach her internal endpoints while the
+  family assistants stay blocked from the LAN:
+  - BlueBubbles on the Mac mini (10.1.0.231:1234)
+  - Marie's peer API (10.1.0.62:8642), if peering continues
+  - `*.ritchie.macapinlac.network` through its Traefik (10.1.0.36:443): SearXNG, TubeArchivist
+- **Matt (the homelab profile) is undecided.** He administers Proxmox, Ansible and
+  Terraform, which the VM firewall exists to block. Options: keep him on the Mac
+  mini, give him a separate VM, or add per-account LAN admin rules on a shared kernel.
+- **State to move:** memory, sessions, cron jobs, kanban, skills and the
+  `~/workspace/gwenbot` repo. Credentials are re-authenticated, not copied. Telegram
+  is a switch-over, because one gateway owns the bot token.
+- **Process:** follow GwenBot's own `sop/hermes-install.md`, with a dated cut-over
+  and a way back (the Mac install stays stopped but intact until Gwen is proven on
+  the VM).
+- **Sizing:** revisit the 12 GB on pve1 once Gwen's load is known.
+- **Effect on the pilot:** if Gwen moves, she takes over `@ritchie-assistant`
+  (display name "Gwen"), and the pilot persona is replaced.
+
+Next step: a read-only inventory of Gwen's and Matt's dependencies (platforms,
+skills, cron jobs, LAN endpoints, Mac-only tools), then a migration plan.
+
 ## Open items
 
 - Ubuntu LTS version and image URL; the router's DHCP range for 10.1.0.43.

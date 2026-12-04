@@ -36,6 +36,12 @@ table inet filter {
 {% for item in hermes_family_lan_allow %}
     ip daddr {{ item.addr }} tcp dport {{ item.port }} accept
 {% endfor %}
+{% for a in hermes_family_assistants %}
+{%   for item in a.lan_allow | default([]) %}
+    # {{ a.name }} only
+    meta skuid "{{ a.name }}" ip daddr {{ item.addr }} tcp dport {{ item.port }} accept
+{%   endfor %}
+{% endfor %}
     # Everything else on the LAN (Proxmox, SSH, admin UIs) is off limits
     ip daddr @lan counter reject with icmpx admin-prohibited
   }

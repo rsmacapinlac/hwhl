@@ -9,6 +9,13 @@ hermes_family_installer_url: https://hermes-agent.nousresearch.com/install.sh
 
 hermes_family_homeserver: "https://chat.{{ homelab_domain }}"
 
+# Shared skills (rsmacapinlac/macapinlac-assistant-skills): one root-owned,
+# read-only checkout at a pinned commit (that repo's ADR 0006)
+hermes_family_skills_repo: git@github.com:rsmacapinlac/macapinlac-assistant-skills.git
+hermes_family_skills_version: b643bc3
+hermes_family_skills_dir: /opt/macapinlac-assistant-skills
+hermes_family_github_owner: rsmacapinlac
+
 # Assistants on this host. Per entry:
 #   name:          Linux account (also the secrets file name)
 #   matrix_user:   the bot's Matrix ID
@@ -16,6 +23,16 @@ hermes_family_homeserver: "https://chat.{{ homelab_domain }}"
 #   allowed_rooms: room IDs (empty = any room; DMs are always allowed)
 #   require_mention: true for group rooms
 #   toolsets:      platform_toolsets.matrix
+#   display_name:  Matrix display name (renameable)
+#   bot_repo:      the assistant's own <name>bot repo (ADR 0007); cloned to ~/workspace/<bot_repo>
+#   bot_repo_push: true if the assistant may push to it (write deploy key)
+#   skill_tiers:   shared skill tiers it may load, e.g. [core] or [core, adult]
+#   skill_env:     non-secret values skills need, written to ~/.hermes/.env (e.g. SEARXNG_URL)
+#   skill_secrets: secret keys copied from the assistant's secrets file into ~/.hermes/.env
+#   lan_allow:     [{addr, port}] LAN services only this account may reach (nftables skuid)
+#   google_workspace: true to enable Hermes' google-workspace skill (household OAuth client
+#                  in homelab_config/.../hermes-family/google_client_secret.json; the person
+#                  then signs in once with the skill's setup.py)
 hermes_family_assistants: []
 
 # --- Egress firewall (nftables) ---

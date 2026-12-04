@@ -11,9 +11,22 @@
       - build-essential  # python-olm (Matrix E2EE) builds from source
       - cmake
       - nftables
+      - nodejs   # skill scripts (macapinlac-assistant-skills ADR 0003)
     state: present
     update_cache: true
     cache_valid_time: 3600
+
+# Accounts first: the firewall matches per-account rules by user name
+- name: Create assistant accounts
+  become: true
+  ansible.builtin.user:
+    name: "{{ item.name }}"
+    shell: /bin/bash
+    password_lock: true
+    create_home: true
+  loop: "{{ hermes_family_assistants }}"
+  loop_control:
+    label: "{{ item.name }}"
 
 # --- Egress firewall ---
 - name: Write nftables ruleset
@@ -36,6 +49,60 @@
 
 - name: Apply the ruleset now
   ansible.builtin.meta: flush_handlers
+
+# --- GitHub access (shared skills and bot repos over SSH) ---
+# Host keys come from GitHub's authenticated API, not trust-on-first-use
+- name: Fetch GitHub's SSH host keys
+  ansible.builtin.command: gh api meta --jq '.ssh_keys[]'
+  register: _github_keys
+  delegate_to: localhost
+  become: false
+  changed_when: false
+  run_once: true
+
+- name: Trust GitHub's SSH host keys system-wide
+  become: true
+  ansible.builtin.known_hosts:
+    path: /etc/ssh/ssh_known_hosts
+    name: github.com
+    key: "github.com {{ item }}"
+  loop: "{{ _github_keys.stdout_lines }}"
+  loop_control:
+    label: "{{ item.split(' ')[0] }}"
+
+- name: Create root's deploy key for the shared skills repo
+  become: true
+  community.crypto.openssh_keypair:
+    path: /root/.ssh/macapinlac-assistant-skills
+    type: ed25519
+    comment: "root@{{ inventory_hostname_short }} macapinlac-assistant-skills (read-only)"
+  register: _skills_key
+
+- name: Register it as a read-only deploy key
+  ansible.builtin.include_tasks: deploy_key.yml
+  vars:
+    _dk_repo: "{{ hermes_family_github_owner }}/macapinlac-assistant-skills"
+    _dk_title: "{{ inventory_hostname_short }} root (read-only)"
+    _dk_pubkey: "{{ _skills_key.public_key }}"
+    _dk_write: false
+
+- name: Check out shared skills at the pinned commit (root-owned, read-only to assistants)
+  become: true
+  ansible.builtin.git:
+    repo: "{{ hermes_family_skills_repo }}"
+    dest: "{{ hermes_family_skills_dir }}"
+    version: "{{ hermes_family_skills_version }}"
+    key_file: /root/.ssh/macapinlac-assistant-skills
+    force: true
+
+- name: Shared skills are readable, not writable, by assistants
+  become: true
+  ansible.builtin.file:
+    path: "{{ hermes_family_skills_dir }}"
+    owner: root
+    group: root
+    mode: u=rwX,go=rX
+    recurse: true
 
 - name: Set up assistants
   ansible.builtin.include_tasks: assistant.yml

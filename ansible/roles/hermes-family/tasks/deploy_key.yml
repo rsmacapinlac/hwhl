@@ -1,0 +1,36 @@
+---
+# Register an SSH public key as a GitHub deploy key, once (matched by title).
+# Vars: _dk_repo (owner/name), _dk_title, _dk_pubkey, _dk_write (bool)
+- name: "deploy key | list {{ _dk_repo }}"
+  ansible.builtin.command: gh repo deploy-key list -R {{ _dk_repo }}
+  register: _dk_list
+  changed_when: false
+  delegate_to: localhost
+  become: false
+
+- name: "deploy key | add '{{ _dk_title }}' to {{ _dk_repo }}"
+  when: _dk_title not in _dk_list.stdout
+  delegate_to: localhost
+  become: false
+  block:
+    - name: "deploy key | stage the public key"
+      ansible.builtin.tempfile:
+        suffix: .pub
+      register: _dk_tmp
+
+    - name: "deploy key | write the public key"
+      ansible.builtin.copy:
+        content: "{{ _dk_pubkey }}\n"
+        dest: "{{ _dk_tmp.path }}"
+        mode: '0600'
+
+    - name: "deploy key | register it"
+      ansible.builtin.command: >-
+        gh repo deploy-key add {{ _dk_tmp.path }} -R {{ _dk_repo }}
+        --title '{{ _dk_title }}' {{ '--allow-write' if _dk_write else '' }}
+  always:
+    - name: "deploy key | remove the staged key"
+      ansible.builtin.file:
+        path: "{{ _dk_tmp.path }}"
+        state: absent
+      when: _dk_tmp.path is defined
