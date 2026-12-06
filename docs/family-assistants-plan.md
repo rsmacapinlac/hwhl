@@ -207,7 +207,7 @@ Done:
   the LAN as well.
 - Backups: VM 308 is in the cluster's nightly vzdump job (00:30, snapshot, `ProxmoxBackups`,
   **keep-last 1** for every guest). First manual backup 2026-12-04 (2.6 GB).
-- hwhl control machine (2026-12-06): Hermes profile `hwhl` (Matt) on the `ritchie` account,
+- hwhl control machine (2026-12-06): Hermes profile `hwhl` (Matty, bot ID `@hwhl`) on the `ritchie` account,
   alongside Nora. It replaced Matt on the Mac mini, retired the same day (profile, checkout,
   tooling and keys removed there; its Proxmox key revoked; archive
   `~/hermes-hwhl-matt-retired-20261206.tar.gz` on the mini). Ritchie chose the same account as Nora and accepted
@@ -234,7 +234,10 @@ Done:
      `ritchie@10.1.0.43`).
   5. Create the profile as on the mini (`hermes profile create hwhl --no-alias`, model, `terminal.cwd
      ~/workspace/hwhl`, `skills.external_dirs ["~/workspace/hwhl/skills"]`, timezone) and install
-     Matt's SOUL with a "This machine" section. The running gateway serves it automatically.
+     Matty's self-maintained canonical `operations/hermes/SOUL.md` from this repository;
+     see `operations/hermes/README.md` for the profile-specific destination, overwrite
+     boundaries and rollback. GwenBot is no longer an identity source or maintainer.
+     Verify persona reload separately; a file copy does not establish adoption by an active session.
      It shares Nora's ChatGPT login.
 
 Hermes lessons:

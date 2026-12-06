@@ -1,6 +1,6 @@
 ---
 name: sync-control-machines
-description: Sync hwhl between two control machines (Ritchie's laptop and the assistants VM, 10.1.0.43, whose Hermes "hwhl" profile is Matt) so either can run Ansible and Terraform. Use when asked to sync hwhl, push or pull homelab_config, Terraform state or other Git-ignored working files, or before and after running Terraform or editing homelab_config on either machine.
+description: Sync hwhl between two control machines (Ritchie's laptop and the assistants VM, 10.1.0.43, whose Hermes "hwhl" profile is Matty) so either can run Ansible and Terraform. Use when asked to sync hwhl, push or pull homelab_config, Terraform state or other Git-ignored working files, or before and after running Terraform or editing homelab_config on either machine.
 ---
 
 # Sync Control Machines
@@ -19,7 +19,7 @@ The helper compares each path against the hashes recorded at the last sync, so a
 
 ## Rules
 
-- **Run it from the laptop.** The helper runs on the machine that can SSH to the other; the VM cannot reach the laptop. Matt (on the VM) does not run this skill: he reports that a sync is needed to GwenBot or Ritchie.
+- **Run it from the laptop.** The helper runs on the machine that can SSH to the other; the VM cannot reach the laptop. Matty (on the VM) does not run this skill: he reports that a sync is needed to the coordinating assistant or Ritchie. This working-file sync does not deploy Matty's self-maintained identity (`operations/hermes/README.md`).
 - **One Terraform machine at a time.** State is local, not a shared backend. Sync immediately before and after every `terraform apply`, and never run Terraform on both machines between syncs. The helper refuses to move state backwards (lower serial), to overwrite a state with a different lineage, or to touch state while `.terraform.tfstate.lock.info` exists. Never work around these: they mean the two states have diverged and Ritchie must decide.
 - **Sync after editing** anything under `homelab_config/` or regenerating the inventory, so the other machine never deploys stale config.
 - Never print, diff or `cat` synced files to resolve a conflict: they carry secrets. Compare by size and modification time (`ls -l`) on both sides, and ask Ritchie which side wins.
