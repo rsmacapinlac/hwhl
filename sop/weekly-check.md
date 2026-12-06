@@ -23,7 +23,7 @@ Manually triggered for now. In Claude Code, run `/weekly-check` from the reposit
   reported, and the user decides what to run.
 - The runner (a person or an agent) follows these steps. This file doesn't
   assume a particular agent, so it can later be handed to another one (planned:
-  Hermes on the Mac mini).
+  Matt, the Hermes `hwhl` profile on the assistants VM).
 
 ## Safety notes
 

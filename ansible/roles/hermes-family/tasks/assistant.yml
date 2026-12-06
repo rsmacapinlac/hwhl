@@ -162,6 +162,29 @@
         group: "{{ assistant.name }}"
         recurse: true
 
+# --- More repositories in ~/workspace (e.g. hwhl for a homelab control machine) ---
+- name: "{{ assistant.name }} | workspace repos"
+  ansible.builtin.include_tasks: repo.yml
+  loop: "{{ assistant.workspace_repos | default([]) }}"
+  loop_control:
+    loop_var: repo
+    label: "{{ repo.name }}"
+
+# --- SSH in as this account (control machines, e.g. for sync-control-machines) ---
+- name: "{{ assistant.name }} | authorized SSH keys"
+  become: true
+  ansible.posix.authorized_key:
+    user: "{{ assistant.name }}"
+    key: "{{ item }}"
+  loop: "{{ assistant.ssh_authorized_keys | default([]) }}"
+  loop_control:
+    label: "{{ item.split(' ')[2] | default(item[:30]) }}"
+
+# --- hwhl control-machine tooling (Ansible, Terraform, Proxmox root key) ---
+- name: "{{ assistant.name }} | homelab control machine"
+  ansible.builtin.include_tasks: control.yml
+  when: assistant.homelab_control | default(false)
+
 # --- Google Workspace (Hermes' bundled google-workspace skill; ADR 0008) ---
 # One household OAuth client (Desktop app); each person signs in their own assistant
 - name: "{{ assistant.name }} | Google Workspace"
@@ -182,15 +205,61 @@
         group: "{{ assistant.name }}"
         mode: '0600'
 
+# --- Web app login (Conduit). Hash only; set with bin/hermes-family-webapp-password.py ---
+- name: "{{ assistant.name }} | is a web app password hash stored?"
+  ansible.builtin.set_fact:
+    _webapp_ready: "{{ 'HERMES_DASHBOARD_BASIC_AUTH_PASSWORD_HASH=' in lookup('ansible.builtin.file', _secrets) }}"
+
+- name: "{{ assistant.name }} | web app skipped: no password hash yet"
+  ansible.builtin.debug:
+    msg: "Run bin/hermes-family-webapp-password.py {{ assistant.name }}, then re-run this role."
+  when:
+    - assistant.webapp is defined
+    - not _webapp_ready
+
+# --- Browser (Hermes' browser_exec on its packaged headless Chromium; ADR 0008) ---
+# The installer ran with --skip-browser; this opts back in per assistant
+- name: "{{ assistant.name }} | install Hermes' Chromium"
+  become: true
+  ansible.builtin.shell: |
+    runuser -l {{ assistant.name }} -c '{{ _hermes }} pm install chromium'
+  args:
+    creates: "{{ _home }}/.hermes/tools/.chromium-installed"
+  when: "'browser' in assistant.toolsets"
+  register: _chromium
+
+- name: "{{ assistant.name }} | mark Chromium installed"
+  become: true
+  ansible.builtin.file:
+    path: "{{ _home }}/.hermes/tools/.chromium-installed"
+    state: touch
+    owner: "{{ assistant.name }}"
+    group: "{{ assistant.name }}"
+    modification_time: preserve
+    access_time: preserve
+  when: _chromium is changed
+
 # --- Hermes config ---
 - name: "{{ assistant.name }} | read current settings"
   become: true
   ansible.builtin.shell: |
     runuser -l {{ assistant.name }} -c '{{ _hermes }} config get {{ item.key }}'
-  loop: "{{ _settings | dict2items }}"
+  loop: "{{ (_settings | combine(_webapp_settings) | combine(_bw_settings)) | dict2items }}"
   loop_control:
     label: "{{ item.key }}"
   vars:
+    # Hermes' native Bitwarden backend, pinned to the root-owned binary
+    _bw_settings: >-
+      {{ {} if assistant.bitwarden is not defined else {
+           'vault.bitwarden.enabled': 'true',
+           'vault.bitwarden.binary_path': '/usr/local/bin/bw' } }}
+    # Gateway web app (Conduit / browser), bound to this host's LAN address only
+    _webapp_settings: >-
+      {{ {} if (assistant.webapp is not defined or not _webapp_ready) else {
+           'webapp.enabled': 'true',
+           'webapp.host': ansible_host,
+           'webapp.port': assistant.webapp.port | string,
+           'webapp.public_url': 'http://' ~ ansible_host ~ ':' ~ (assistant.webapp.port | string) } }}
     _settings:
       model.provider: "{{ assistant.model_provider | default('openai-codex') }}"
       model.default: "{{ assistant.model | default('gpt-6.1-sol') }}"
@@ -226,7 +295,7 @@
     group: "{{ assistant.name }}"
     mode: '0600'
     create: true
-  loop: "{{ (_matrix_env | combine(_recovery) | combine(assistant.skill_env | default({})) | combine(_skill_secrets)) | dict2items }}"
+  loop: "{{ (_matrix_env | combine(_recovery) | combine(assistant.skill_env | default({})) | combine(_skill_secrets) | combine(_webapp_env)) | dict2items }}"
   loop_control:
     label: "{{ item.key }}"
   no_log: true
@@ -245,6 +314,14 @@
     # After first start, copy the generated key into the secrets file as
     # MATRIX_RECOVERY_KEY so restarts can re-sign the bot's device
     _recovery: "{{ {'MATRIX_RECOVERY_KEY': _s.MATRIX_RECOVERY_KEY} if 'MATRIX_RECOVERY_KEY' in _s else {} }}"
+    # Web app sign-in (Hermes basic-auth provider); the hash is single-quoted so no .env
+    # parser expands its $ separators
+    _webapp_env: >-
+      {{ {} if (assistant.webapp is not defined or not _webapp_ready) else {
+           'HERMES_DASHBOARD_BASIC_AUTH_USERNAME': assistant.webapp.username | default(assistant.name),
+           'HERMES_DASHBOARD_BASIC_AUTH_PASSWORD': '',
+           'HERMES_DASHBOARD_BASIC_AUTH_PASSWORD_HASH': "'" ~ _s.HERMES_DASHBOARD_BASIC_AUTH_PASSWORD_HASH ~ "'",
+           'HERMES_DASHBOARD_BASIC_AUTH_SECRET': _s.HERMES_DASHBOARD_BASIC_AUTH_SECRET } }}
     # Skill secrets named in skill_secrets, copied from the secrets file when present
     _skill_secrets: "{{ dict(_s | dict2items | selectattr('key', 'in', assistant.skill_secrets | default([])) | map(attribute='key') | zip(_s | dict2items | selectattr('key', 'in', assistant.skill_secrets | default([])) | map(attribute='value'))) }}"
   notify: restart hermes gateways
@@ -320,6 +397,77 @@
   when:
     - assistant.display_name is defined
     - (_displayname.json | default({})).displayname | default('') != assistant.display_name
+
+# The gateway web app serves its own bundle, separate from the dashboard's web_dist
+- name: "{{ assistant.name }} | build the web app bundle when missing"
+  become: true
+  ansible.builtin.shell: |
+    runuser -l {{ assistant.name }} -c '{{ _hermes }} webapp --build-only'
+  args:
+    creates: "{{ _home }}/.hermes/hermes-agent/apps/desktop/dist-webapp/index.html"
+  when:
+    - assistant.webapp is defined
+    - _webapp_ready
+
+# --- Bitwarden CLI sign-in (Hermes still asks a person for the master password to unlock) ---
+- name: "{{ assistant.name }} | Bitwarden"
+  when: assistant.bitwarden is defined
+  block:
+    - name: "{{ assistant.name }} | read bw status"
+      become: true
+      ansible.builtin.shell: |
+        runuser -l {{ assistant.name }} -c '/usr/local/bin/bw status --nointeraction 2>/dev/null'
+      register: _bw_status
+      changed_when: false
+      failed_when: false
+
+    - name: "{{ assistant.name }} | point bw at {{ assistant.bitwarden.server }}"
+      become: true
+      ansible.builtin.shell: |
+        runuser -l {{ assistant.name }} -c '/usr/local/bin/bw config server {{ assistant.bitwarden.server }} --nointeraction'
+      when:
+        - (_bw_status.stdout | default('{}') | from_json).status | default('unauthenticated') == 'unauthenticated'
+        - (_bw_status.stdout | default('{}') | from_json).serverUrl | default('') != assistant.bitwarden.server
+
+    - name: "{{ assistant.name }} | sign bw in with the account's API key"
+      become: true
+      ansible.builtin.shell: |
+        runuser -l {{ assistant.name }} -w BW_CLIENTID,BW_CLIENTSECRET -c '/usr/local/bin/bw login --apikey --nointeraction >/dev/null && echo signed-in'
+      environment:
+        BW_CLIENTID: "{{ _bw_s.BW_CLIENTID }}"
+        BW_CLIENTSECRET: "{{ _bw_s.BW_CLIENTSECRET }}"
+      vars:
+        _bw_s: "{{ dict(lookup('ansible.builtin.file', _secrets).splitlines() | select('match', '^BW_CLIENT(ID|SECRET)=') | map('split', '=', 1)) }}"
+      when:
+        - (_bw_status.stdout | default('{}') | from_json).status | default('unauthenticated') == 'unauthenticated'
+        - "'BW_CLIENTID' in _bw_s and 'BW_CLIENTSECRET' in _bw_s"
+      no_log: true
+      notify: restart hermes gateways
+
+    - name: "{{ assistant.name }} | Bitwarden sign-in pending"
+      ansible.builtin.debug:
+        msg: "Add BW_CLIENTID and BW_CLIENTSECRET (the assistant's own Vaultwarden API key) to its secrets file, then re-run."
+      when:
+        - (_bw_status.stdout | default('{}') | from_json).status | default('unauthenticated') == 'unauthenticated'
+        - "'BW_CLIENTID=' not in lookup('ansible.builtin.file', _secrets)"
+
+# --- Conduit push plugin (kaishi00/hermes-conduit-notifier), pinned to a commit ---
+- name: "{{ assistant.name }} | Conduit push plugin"
+  when: assistant.conduit_push is defined
+  block:
+    - name: "{{ assistant.name }} | check for the conduit_push plugin"
+      become: true
+      ansible.builtin.shell: |
+        runuser -l {{ assistant.name }} -c '{{ _hermes }} plugins list 2>/dev/null' | grep -q conduit_push && echo present || echo absent
+      register: _conduit_plugin
+      changed_when: false
+
+    - name: "{{ assistant.name }} | install conduit_push at {{ assistant.conduit_push[:12] }}"
+      become: true
+      ansible.builtin.shell: |
+        runuser -l {{ assistant.name }} -c '{{ _hermes }} plugins install https://github.com/kaishi00/hermes-conduit-notifier.git --ref {{ assistant.conduit_push }} --yes-deps --enable'
+      when: "'absent' in _conduit_plugin.stdout"
+      notify: restart hermes gateways
 
 # --- Gateway service (systemd user unit) ---
 - name: "{{ assistant.name }} | check for the gateway service"

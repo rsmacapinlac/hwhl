@@ -9,9 +9,9 @@ printed: output is paths, actions and reasons only.
 
 Run from the machine that can SSH to the peer:
 
-    hwhl_sync.py status ritchie@10.1.0.231          # dry run (default)
-    hwhl_sync.py apply  ritchie@10.1.0.231          # refuses if anything is in conflict
-    hwhl_sync.py apply  ritchie@10.1.0.231 --take local:homelab_config/x.yml
+    hwhl_sync.py status ritchie@10.1.0.43          # dry run (default)
+    hwhl_sync.py apply  ritchie@10.1.0.43          # refuses if anything is in conflict
+    hwhl_sync.py apply  ritchie@10.1.0.43 --take local:homelab_config/x.yml
 
 The remote half of this file runs on the peer through `python3 -` and must
 stay compatible with Python 3.9 (macOS Command Line Tools).
@@ -268,7 +268,7 @@ def apply(peer, local, remote, actions, stamp):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("mode", choices=["status", "apply"])
-    ap.add_argument("peer", help="ssh target, e.g. ritchie@10.1.0.231")
+    ap.add_argument("peer", help="ssh target, e.g. ritchie@10.1.0.43")
     ap.add_argument("--remote-repo", default="workspace/hwhl", help="peer checkout, relative to its home")
     ap.add_argument("--remote-python", default="python3")
     ap.add_argument("--take", action="append", default=[], metavar="local|remote:PATH",

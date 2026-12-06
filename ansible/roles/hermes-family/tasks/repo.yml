@@ -1,0 +1,71 @@
+---
+# One extra repository in an assistant's ~/workspace (workspace_repos).
+# Loop var: `repo` ({name, push}); also uses `assistant` and `_home`.
+#
+# Each repo has its own deploy key, so it gets its own SSH host alias
+# (github.com-<name>): the bot repo's block already claims plain github.com.
+
+- name: "{{ assistant.name }} | {{ repo.name }} | create ~/.ssh"
+  become: true
+  ansible.builtin.file:
+    path: "{{ _home }}/.ssh"
+    state: directory
+    owner: "{{ assistant.name }}"
+    group: "{{ assistant.name }}"
+    mode: '0700'
+
+- name: "{{ assistant.name }} | {{ repo.name }} | create the deploy key"
+  become: true
+  community.crypto.openssh_keypair:
+    path: "{{ _home }}/.ssh/{{ repo.name }}"
+    type: ed25519
+    owner: "{{ assistant.name }}"
+    group: "{{ assistant.name }}"
+    comment: "{{ assistant.name }}@{{ inventory_hostname_short }} {{ repo.name }}"
+  register: _repo_key
+
+- name: "{{ assistant.name }} | {{ repo.name }} | SSH alias for that key"
+  become: true
+  ansible.builtin.blockinfile:
+    path: "{{ _home }}/.ssh/config"
+    create: true
+    owner: "{{ assistant.name }}"
+    group: "{{ assistant.name }}"
+    mode: '0600'
+    marker: "# {mark} hermes-family: {{ repo.name }}"
+    block: |
+      Host github.com-{{ repo.name }}
+        HostName github.com
+        HostKeyAlias github.com
+        IdentityFile ~/.ssh/{{ repo.name }}
+        IdentitiesOnly yes
+
+- name: "{{ assistant.name }} | {{ repo.name }} | register the deploy key"
+  ansible.builtin.include_tasks: deploy_key.yml
+  vars:
+    _dk_repo: "{{ hermes_family_github_owner }}/{{ repo.name }}"
+    _dk_title: "{{ inventory_hostname_short }} {{ assistant.name }}{{ ' (write)' if repo.push | default(false) else ' (read-only)' }}"
+    _dk_pubkey: "{{ _repo_key.public_key }}"
+    _dk_write: "{{ repo.push | default(false) }}"
+
+# Cloned once and never reset
+- name: "{{ assistant.name }} | {{ repo.name }} | clone"
+  become: true
+  ansible.builtin.shell: |
+    runuser -l {{ assistant.name }} -c 'mkdir -p ~/workspace && git clone -q git@github.com-{{ repo.name }}:{{ hermes_family_github_owner }}/{{ repo.name }}.git ~/workspace/{{ repo.name }}'
+  args:
+    creates: "{{ _home }}/workspace/{{ repo.name }}/.git"
+
+# Picks up commits made elsewhere; never touches local changes or diverged history.
+# Git-ignored working files (homelab_config, Terraform state) don't count as changes.
+- name: "{{ assistant.name }} | {{ repo.name }} | fast-forward when clean"
+  become: true
+  ansible.builtin.shell: |
+    runuser -l {{ assistant.name }} -c '
+      cd ~/workspace/{{ repo.name }}
+      [ -n "$(git status --porcelain)" ] && { echo "skipped: local changes"; exit 0; }
+      before=$(git rev-parse HEAD)
+      git pull -q --ff-only || { echo "skipped: not a fast-forward"; exit 0; }
+      [ "$before" != "$(git rev-parse HEAD)" ] && echo updated || true'
+  register: _repo_pull
+  changed_when: "'updated' in _repo_pull.stdout"

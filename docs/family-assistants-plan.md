@@ -191,6 +191,51 @@ Done:
   `--services` option and requests Gmail, Calendar, Drive, Docs, Sheets and Contacts; narrow it on
   Google's consent screen if offered. Nora's sign-in granted all of them, and her rules limit her
   to Gmail and Calendar. On demand only; sends and event changes only on approval.
+- Conduit (iPhone): Hermes' gateway **web app** (`webapp.enabled`, not the old `hermes
+  dashboard`) on `http://10.1.0.43:9119`, LAN only (input firewall `hermes_family_webapp_from`).
+  Plain HTTP like Gwen's, so browser features that need HTTPS (microphone, clipboard,
+  notifications) are off; Tailscale is the upstream route if needed. The login is username plus a
+  scrypt hash set with `bin/hermes-family-webapp-password.py <name>`; the password itself is never
+  stored. The role builds the bundle (`hermes webapp --build-only`, `apps/desktop/dist-webapp`).
+  The `conduit_push` plugin is pinned to Gwen's commit `0c68ec8c` (0.126.2). **The app pairs
+  automatically over the dashboard connection** (no pairing code); notifications go via
+  `push.milim.dev`, end-to-end encrypted.
+- Browser: Hermes' built-in `browser_exec` on its packaged headless Chromium (ADR 0008;
+  `gwenbot`'s `agent-browser` skill not migrated). The role installs Chromium's Ubuntu libraries
+  (`hermes_family_browser_packages`) and runs `hermes pm install chromium` for assistants with the
+  `browser` toolset. Chromium runs as the assistant's account, so the VM firewall blocks it from
+  the LAN as well.
+- Backups: VM 308 is in the cluster's nightly vzdump job (00:30, snapshot, `ProxmoxBackups`,
+  **keep-last 1** for every guest). First manual backup 2026-12-04 (2.6 GB).
+- hwhl control machine (2026-12-06): Hermes profile `hwhl` (Matt) on the `ritchie` account,
+  alongside Nora. It replaced Matt on the Mac mini, retired the same day (profile, checkout,
+  tooling and keys removed there; its Proxmox key revoked; archive
+  `~/hermes-hwhl-matt-retired-20261206.tar.gz` on the mini). Ritchie chose the same account as Nora and accepted
+  that Nora's tools can read its keys and that the account reaches the whole LAN. The role
+  (`ritchie`'s `workspace_repos`, `lan_open`, `homelab_control`, `ssh_authorized_keys`)
+  clones `rsmacapinlac/hwhl` to `~/workspace/hwhl` (read-only deploy key, alias
+  `github.com-hwhl`), opens the LAN for that uid only, installs Ansible and Terraform with
+  strict-SSH wrappers in `~/.local/bin`, creates the Proxmox root key, and authorizes the laptop
+  key. Post-playbook, by hand:
+  1. Copy `~/.ssh/id_rsa_homelab_ansible` and `id_rsa_homelab_terraform` (and `.pub`) from the
+     laptop to `ritchie@10.1.0.43:.ssh/` (mode 600).
+  2. Authorize `~/.ssh/id_ed25519_homelab_proxmox_ritchie.pub` in
+     `/etc/pve/priv/authorized_keys` on any node, prefixed
+     `from="10.1.0.43",no-agent-forwarding,no-port-forwarding,no-X11-forwarding`. Revoke by
+     deleting the `ritchie-proxmox-root@assistants` line.
+  3. Seed `~/.ssh/known_hosts` from a verified source (the Mac mini's was used); the wrappers
+     check host keys strictly. The VM's own entry (10.1.0.43) must come from its
+     `/etc/ssh/ssh_host_*_key.pub`: the mini had a stale key for that IP.
+  4. Copy the Git-ignored working files from the laptop (the sync skill's set: `homelab_config/**`,
+     ignored `ansible/roles/*/files/**`, `terraform/terraform.tfstate*`, `terraform/.proxmox-token`,
+     `reports/**`) with `tar` over SSH so the `group_vars/all.yml` symlink survives, then make
+     them owner-only. 2026-12-06: 269 files, checksums verified. Once both checkouts are clean at
+     the same commit, `skills/sync-control-machines` can keep them in step (peer
+     `ritchie@10.1.0.43`).
+  5. Create the profile as on the mini (`hermes profile create hwhl --no-alias`, model, `terminal.cwd
+     ~/workspace/hwhl`, `skills.external_dirs ["~/workspace/hwhl/skills"]`, timezone) and install
+     Matt's SOUL with a "This machine" section. The running gateway serves it automatically.
+     It shares Nora's ChatGPT login.
 
 Hermes lessons:
 - Hermes blocks its provider and platform variables (`SEARXNG_URL`, `BLUEBUBBLES_*`, ...) from

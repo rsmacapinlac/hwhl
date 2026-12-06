@@ -19,6 +19,10 @@ table inet filter {
     ip protocol icmp accept
     ip6 nexthdr ipv6-icmp accept
     ip saddr {{ hermes_family_ssh_from }} tcp dport 22 accept
+{% for a in hermes_family_assistants if a.webapp is defined %}
+    # {{ a.name }}'s web app (Conduit), LAN only
+    ip saddr {{ hermes_family_webapp_from }} tcp dport {{ a.webapp.port }} accept
+{% endfor %}
   }
 
   chain forward {
@@ -41,6 +45,10 @@ table inet filter {
     # {{ a.name }} only
     meta skuid "{{ a.name }}" ip daddr {{ item.addr }} tcp dport {{ item.port }} accept
 {%   endfor %}
+{% endfor %}
+{% for a in hermes_family_assistants if a.lan_open | default(false) %}
+    # {{ a.name }} is a homelab control machine (lan_open): the whole LAN
+    meta skuid "{{ a.name }}" ip daddr @lan accept
 {% endfor %}
     # Everything else on the LAN (Proxmox, SSH, admin UIs) is off limits
     ip daddr @lan counter reject with icmpx admin-prohibited

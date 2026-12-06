@@ -1,0 +1,156 @@
+---
+# hwhl control-machine tooling for one assistant account (homelab_control),
+# mirroring the retired Mac mini "Matt" setup: Ansible in a venv and Terraform under
+# ~/.local/share/hwhl-control, reached through ~/.local/bin (Hermes' terminal
+# tool always puts that on PATH). Keys other than the Proxmox one, the hwhl
+# working files (homelab_config, Terraform state) and the Hermes profile are
+# post-playbook steps: docs/family-assistants-plan.md.
+# Uses `assistant` and `_home`.
+
+- name: "{{ assistant.name }} | control | set facts"
+  ansible.builtin.set_fact:
+    _ctl: "{{ _home }}/{{ hermes_family_control_dir }}"
+    _proxmox_key: "{{ _home }}/.ssh/id_ed25519_homelab_proxmox_{{ assistant.name }}"
+
+- name: "{{ assistant.name }} | control | install python3-venv and unzip"
+  become: true
+  ansible.builtin.apt:
+    name: [python3-venv, unzip]
+    state: present
+
+- name: "{{ assistant.name }} | control | create the tooling directories"
+  become: true
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ assistant.name }}"
+    group: "{{ assistant.name }}"
+    mode: '0700'
+  loop:
+    - "{{ _ctl }}"
+    - "{{ _ctl }}/bin"
+    - "{{ _home }}/.local/bin"
+    - "{{ _home }}/.ssh"
+
+# --- Ansible ---
+- name: "{{ assistant.name }} | control | create the Ansible venv"
+  become: true
+  ansible.builtin.shell: |
+    runuser -l {{ assistant.name }} -c 'python3 -m venv {{ _ctl }}/venv'
+  args:
+    creates: "{{ _ctl }}/venv/bin/python"
+
+- name: "{{ assistant.name }} | control | install ansible-core {{ hermes_family_ansible_core_version }}"
+  become: true
+  ansible.builtin.shell: |
+    runuser -l {{ assistant.name }} -c '{{ _ctl }}/venv/bin/pip install -q --disable-pip-version-check "ansible-core=={{ hermes_family_ansible_core_version }}" && {{ _ctl }}/venv/bin/pip show ansible-core | sed -n "s/^Version: //p"'
+  register: _ansible_core
+  changed_when: false
+  failed_when: _ansible_core.rc != 0 or (_ansible_core.stdout | trim) != hermes_family_ansible_core_version
+
+- name: "{{ assistant.name }} | control | install the collections the roles use"
+  become: true
+  ansible.builtin.shell: |
+    runuser -l {{ assistant.name }} -c '{{ _ctl }}/venv/bin/ansible-galaxy collection install {{ hermes_family_ansible_collections | map(attribute='name') | zip(hermes_family_ansible_collections | map(attribute='version')) | map('join', ':==') | join(' ') }}'
+  register: _collections
+  changed_when: "'was installed successfully' in _collections.stdout"
+
+# hwhl's ansible.cfg disables host-key checking and forwards the agent (the
+# laptop workflow). Here host keys are checked, no agent is forwarded, and only
+# the key ansible.cfg (or ~/.ssh/config) names is offered.
+- name: "{{ assistant.name }} | control | install the strict-SSH wrapper"
+  become: true
+  ansible.builtin.copy:
+    dest: "{{ _ctl }}/bin/ansible-wrapper"
+    owner: "{{ assistant.name }}"
+    group: "{{ assistant.name }}"
+    mode: '0755'
+    content: |
+      #!/bin/sh
+      # Managed by Ansible (roles/hermes-family, homelab_control).
+      export ANSIBLE_HOST_KEY_CHECKING=True
+      export ANSIBLE_SSH_ARGS="-C -o ControlMaster=auto -o ControlPersist=60s -o PreferredAuthentications=publickey -o IdentitiesOnly=yes -o ForwardAgent=no -o StrictHostKeyChecking=yes -o ServerAliveInterval=30"
+      exec {{ _ctl }}/venv/bin/"$(basename "$0")" "$@"
+
+- name: "{{ assistant.name }} | control | link the Ansible commands through the wrapper"
+  become: true
+  ansible.builtin.file:
+    src: "{{ _ctl }}/bin/ansible-wrapper"
+    dest: "{{ _home }}/.local/bin/{{ item }}"
+    state: link
+    owner: "{{ assistant.name }}"
+    group: "{{ assistant.name }}"
+    force: true
+  loop: [ansible, ansible-playbook, ansible-inventory, ansible-config, ansible-doc, ansible-galaxy]
+
+# --- Terraform ---
+- name: "{{ assistant.name }} | control | check the installed Terraform"
+  become: true
+  ansible.builtin.command: "{{ _ctl }}/bin/terraform version -json"
+  register: _tf_version
+  changed_when: false
+  check_mode: false   # read-only probe; dry runs need its answer
+  failed_when: false
+
+- name: "{{ assistant.name }} | control | install Terraform {{ hermes_family_terraform_version }}"
+  when: (_tf_version.stdout | default('{}', true) | from_json).terraform_version | default('') != hermes_family_terraform_version
+  become: true
+  block:
+    - name: "{{ assistant.name }} | control | download Terraform (SHA-256 verified)"
+      ansible.builtin.get_url:
+        url: "https://releases.hashicorp.com/terraform/{{ hermes_family_terraform_version }}/terraform_{{ hermes_family_terraform_version }}_linux_amd64.zip"
+        dest: "{{ _ctl }}/terraform.zip"
+        checksum: "sha256:{{ hermes_family_terraform_sha256 }}"
+        owner: "{{ assistant.name }}"
+        group: "{{ assistant.name }}"
+        mode: '0600'
+
+    - name: "{{ assistant.name }} | control | unpack Terraform"
+      ansible.builtin.unarchive:
+        src: "{{ _ctl }}/terraform.zip"
+        dest: "{{ _ctl }}/bin"
+        remote_src: true
+        include: [terraform]
+        owner: "{{ assistant.name }}"
+        group: "{{ assistant.name }}"
+        mode: '0755'
+
+    - name: "{{ assistant.name }} | control | remove the download"
+      ansible.builtin.file:
+        path: "{{ _ctl }}/terraform.zip"
+        state: absent
+
+- name: "{{ assistant.name }} | control | link terraform"
+  become: true
+  ansible.builtin.file:
+    src: "{{ _ctl }}/bin/terraform"
+    dest: "{{ _home }}/.local/bin/terraform"
+    state: link
+    owner: "{{ assistant.name }}"
+    group: "{{ assistant.name }}"
+    force: true
+
+# --- Proxmox root: a dedicated key, authorized by hand with from="<this VM>" ---
+- name: "{{ assistant.name }} | control | create the Proxmox root key"
+  become: true
+  community.crypto.openssh_keypair:
+    path: "{{ _proxmox_key }}"
+    type: ed25519
+    owner: "{{ assistant.name }}"
+    group: "{{ assistant.name }}"
+    comment: "{{ assistant.name }}-proxmox-root@{{ inventory_hostname_short }}"
+
+# The inventory names ~/.ssh/id_rsa (the laptop's key) for these nodes; it isn't
+# here, so ssh falls through to this one
+- name: "{{ assistant.name }} | control | use it for the Proxmox nodes"
+  become: true
+  ansible.builtin.blockinfile:
+    path: "{{ _home }}/.ssh/config"
+    create: true
+    owner: "{{ assistant.name }}"
+    group: "{{ assistant.name }}"
+    mode: '0600'
+    marker: "# {mark} hermes-family: proxmox root"
+    block: |
+      Host {{ groups['proxmox_control_node_by_ip'] | join(' ') }}
+        IdentityFile {{ _proxmox_key | replace(_home, '~') }}

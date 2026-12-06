@@ -30,10 +30,63 @@ hermes_family_github_owner: rsmacapinlac
 #   skill_env:     non-secret values skills need, written to ~/.hermes/.env (e.g. SEARXNG_URL)
 #   skill_secrets: secret keys copied from the assistant's secrets file into ~/.hermes/.env
 #   lan_allow:     [{addr, port}] LAN services only this account may reach (nftables skuid)
+#   webapp:        {port, username} gateway web app for Conduit, LAN only (password hash via
+#                  bin/hermes-family-webapp-password.py <name>)
+#   conduit_push:  commit SHA of kaishi00/hermes-conduit-notifier to install (push plugin)
+#   bitwarden:     {server} Vaultwarden URL for Hermes' native Bitwarden backend; signs in with
+#                  BW_CLIENTID/BW_CLIENTSECRET (the assistant's own account API key) from its secrets
 #   google_workspace: true to enable Hermes' google-workspace skill (household OAuth client
 #                  in homelab_config/.../hermes-family/google_client_secret.json; the person
 #                  then signs in once with the skill's setup.py)
+#   workspace_repos: [{name, push}] more repos of hermes_family_github_owner, each with its own
+#                  deploy key (write if push) and ~/.ssh/config alias github.com-<name>; cloned
+#                  once to ~/workspace/<name>, then fast-forwarded only when clean
+#   lan_open:      true to let this account reach the whole LAN (it bypasses the egress
+#                  firewall: use it only for a homelab control machine)
+#   homelab_control: true to install hwhl control-machine tooling for the account: Ansible and
+#                  Terraform under ~/.local/share/hwhl-control with strict-SSH wrappers in
+#                  ~/.local/bin, and a Proxmox root key (authorized by hand; see the plan doc)
+#   ssh_authorized_keys: public keys that may SSH in as this account (e.g. the laptop, for the
+#                  sync-control-machines skill)
 hermes_family_assistants: []
+
+# --- hwhl control-machine tooling (assistants with homelab_control) ---
+# Versions match the laptop control machine
+hermes_family_control_dir: .local/share/hwhl-control
+hermes_family_ansible_core_version: 2.22.1
+hermes_family_ansible_collections:
+  - { name: ansible.posix, version: 2.2.2 }
+  - { name: community.crypto, version: 3.6.0 }
+  - { name: community.docker, version: 5.4.1 }
+  - { name: community.general, version: 13.3.0 }
+# Official HashiCorp build; SHA-256 from terraform_<v>_SHA256SUMS (HashiCorp-signed)
+hermes_family_terraform_version: 1.15.9
+hermes_family_terraform_sha256: 76edd0b22d2f27d3d2e097cd793209646f719cf60f02ff3af626b07361137da1
+
+# System libraries Hermes' packaged Chromium needs on Ubuntu 26.04 (browser toolset)
+hermes_family_browser_packages:
+  - libxcomposite1
+  - libxdamage1
+  - libxfixes3
+  - libxrandr2
+  - libasound2t64
+  - libatk1.0-0t64
+  - libatk-bridge2.0-0t64
+  - libatspi2.0-0t64
+  - libcairo2
+  - libcups2t64
+  - libgbm1
+  - libpango-1.0-0
+  - fonts-liberation
+  - fonts-noto-color-emoji
+
+# Bitwarden CLI for Hermes' native Bitwarden/Vaultwarden backend (Passwords & Logins).
+# Installed root-owned in /usr/local/bin and named explicitly via vault.bitwarden.binary_path:
+# Hermes hands the master password to this binary, so the assistant's account must not be able
+# to replace it (a `bw` in its own ~/.local/bin could). Open-source build, pinned + SHA-256.
+hermes_family_bw_version: 2026.11.1
+hermes_family_bw_url: "https://github.com/bitwarden/clients/releases/download/cli-v{{ hermes_family_bw_version }}/bw-oss-linux-{{ hermes_family_bw_version }}.zip"
+hermes_family_bw_sha256: 242d77fa741230cbc2f4972eecfc709c73e431cb46adfbd6dade1f367e5a5262
 
 # --- Egress firewall (nftables) ---
 # Agents act on prompts that can carry prompt injection, so the VM may reach
@@ -48,3 +101,5 @@ hermes_family_lan_allow:
   - { addr: 10.1.0.36, port: 8888 }   # SearXNG on ritchie
 # Who may SSH in (control machines on the LAN)
 hermes_family_ssh_from: 10.1.0.0/24
+# Who may reach assistants' web apps (Conduit); LAN only, plain HTTP
+hermes_family_webapp_from: 10.1.0.0/24

@@ -16,6 +16,53 @@
     update_cache: true
     cache_valid_time: 3600
 
+- name: Install Chromium's system libraries (an assistant uses the browser toolset)
+  become: true
+  ansible.builtin.apt:
+    name: "{{ hermes_family_browser_packages }}"
+    state: present
+  when: hermes_family_assistants | selectattr('toolsets', 'contains', 'browser') | list | length > 0
+
+# --- Bitwarden CLI (root-owned; see hermes_family_bw_* in defaults) ---
+- name: Bitwarden CLI
+  when: hermes_family_assistants | selectattr('bitwarden', 'defined') | list | length > 0
+  become: true
+  block:
+    - name: Install unzip
+      ansible.builtin.apt:
+        name: unzip
+        state: present
+
+    - name: Check the installed bw version
+      ansible.builtin.command: /usr/local/bin/bw --version
+      register: _bw_version
+      changed_when: false
+      check_mode: false   # read-only probe; dry runs need its answer
+      failed_when: false
+
+    - name: Download bw {{ hermes_family_bw_version }} (SHA-256 verified)
+      ansible.builtin.get_url:
+        url: "{{ hermes_family_bw_url }}"
+        dest: "/root/bw-oss-linux-{{ hermes_family_bw_version }}.zip"
+        checksum: "sha256:{{ hermes_family_bw_sha256 }}"
+        mode: '0600'
+      when: _bw_version.stdout | default('') != hermes_family_bw_version
+
+    - name: Install bw to /usr/local/bin (root-owned)
+      ansible.builtin.unarchive:
+        src: "/root/bw-oss-linux-{{ hermes_family_bw_version }}.zip"
+        dest: /usr/local/bin
+        remote_src: true
+        owner: root
+        group: root
+        mode: '0755'
+      when: _bw_version.stdout | default('') != hermes_family_bw_version
+
+    - name: Remove the downloaded archive
+      ansible.builtin.file:
+        path: "/root/bw-oss-linux-{{ hermes_family_bw_version }}.zip"
+        state: absent
+
 # Accounts first: the firewall matches per-account rules by user name
 - name: Create assistant accounts
   become: true
