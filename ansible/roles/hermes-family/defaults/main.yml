@@ -123,6 +123,11 @@ hermes_family_dns_servers: [10.1.0.2, 10.1.0.3, 10.1.0.4]
 # host:port pairs on the LAN the agents may use
 hermes_family_lan_allow:
   - { addr: 10.1.0.36, port: 8888 }   # SearXNG on ritchie
+# Host/account-specific exceptions independent of the synced assistant inventory.
+# No account-wide LAN access: Cheryl may reach only her own BlueBubbles listener.
+hermes_family_account_lan_allow:
+  assistants.int.macapinlac.network:
+    - { account: cheryl, addr: 10.1.0.234, port: 1234 }
 # Who may SSH in (control machines on the LAN)
 hermes_family_ssh_from: 10.1.0.0/24
 # Who may reach assistants' web apps (Conduit); LAN only, plain HTTP

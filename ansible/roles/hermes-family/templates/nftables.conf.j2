@@ -58,6 +58,14 @@ table inet filter {
     # {{ a.name }} is a homelab control machine (lan_open): the whole LAN
     meta skuid "{{ a.name }}" ip daddr @lan accept
 {% endfor %}
+{% if hermes_family_account_lan_allow.get(inventory_hostname, []) %}
+    # BEGIN ANSIBLE HERMES ACCOUNT LAN ALLOWLIST
+{% for item in hermes_family_account_lan_allow[inventory_hostname] %}
+    # {{ item.account }} only
+    meta skuid "{{ item.account }}" ip daddr {{ item.addr }} tcp dport {{ item.port }} accept
+{% endfor %}
+    # END ANSIBLE HERMES ACCOUNT LAN ALLOWLIST
+{% endif %}
     # Everything else on the LAN (Proxmox, SSH, admin UIs) is off limits
     ip daddr @lan counter reject with icmpx admin-prohibited
   }

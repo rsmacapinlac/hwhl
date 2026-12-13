@@ -1,0 +1,89 @@
+---
+- name: Resolve this host's account-specific exceptions
+  ansible.builtin.set_fact:
+    _account_lan_rules: "{{ hermes_family_account_lan_allow.get(inventory_hostname, []) }}"
+
+- name: Enforce the exact approved change scope
+  ansible.builtin.assert:
+    that:
+      - inventory_hostname == 'assistants.int.macapinlac.network'
+      - _account_lan_rules == [{'account':'cheryl', 'addr':'10.1.0.234', 'port':1234}]
+    quiet: true
+
+- name: Require the existing Cheryl account
+  ansible.builtin.command: id -u cheryl
+  changed_when: false
+
+- name: Require the existing nftables service to be active
+  ansible.builtin.command: systemctl is-active nftables
+  changed_when: false
+
+- name: Check that the persistence insertion point is unique
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -c
+      - "from pathlib import Path; s=Path('/etc/nftables.conf').read_text(); assert s.count('    # Everything else on the LAN (Proxmox, SSH, admin UIs) is off limits') == 1"
+  changed_when: false
+
+- name: Select root-only pre-change firewall snapshot
+  ansible.builtin.set_fact:
+    _account_lan_backup: "/var/lib/hermes-family/firewall-backups/cheryl-bluebubbles-{{ now(utc=true, fmt='%Y%m%dT%H%M%SZ') }}"
+
+- name: Create recovery directory
+  ansible.builtin.file:
+    path: "{{ _account_lan_backup }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0700'
+
+- name: Save the existing persistent ruleset
+  ansible.builtin.copy:
+    src: /etc/nftables.conf
+    dest: "{{ _account_lan_backup }}/nftables.conf"
+    remote_src: true
+    owner: root
+    group: root
+    mode: '0600'
+
+- name: Capture live rules before the change
+  ansible.builtin.command: nft -j list ruleset
+  register: _account_lan_before
+  changed_when: false
+
+- name: Save live rules for structural verification
+  ansible.builtin.copy:
+    content: "{{ _account_lan_before.stdout }}\n"
+    dest: "{{ _account_lan_backup }}/nftables-live.json"
+    owner: root
+    group: root
+    mode: '0600'
+
+# Do not re-render the full ruleset from the stale local assistant inventory.
+- name: Persist only the approved account exception
+  ansible.builtin.blockinfile:
+    path: /etc/nftables.conf
+    insertbefore: '^    # Everything else on the LAN'
+    marker: '    # {mark} ANSIBLE HERMES ACCOUNT LAN ALLOWLIST'
+    block: |
+      {% for rule in _account_lan_rules %}
+          # {{ rule.account }} only
+          meta skuid "{{ rule.account }}" ip daddr {{ rule.addr }} tcp dport {{ rule.port }} accept
+      {% endfor %}
+    validate: 'nft -c -f %s'
+  register: _account_lan_config
+
+- name: Apply the validated persistent ruleset when changed
+  ansible.builtin.command: nft -f /etc/nftables.conf
+  when: _account_lan_config is changed
+
+- name: Verify exact rule scope and unauthenticated BlueBubbles reachability
+  ansible.builtin.script:
+    cmd: "{{ role_path }}/scripts/verify-account-lan-allow.py {{ _account_lan_backup }}"
+    executable: python3
+  changed_when: false
+
+- name: Report recovery location
+  ansible.builtin.debug:
+    msg: "Cheryl-only BlueBubbles rule verified. Pre-change firewall: {{ _account_lan_backup }}/nftables.conf. No credentials changed, messages sent, or Hermes restarts."
