@@ -16,6 +16,13 @@
     update_cache: true
     cache_valid_time: 3600
 
+- name: Install npm (an assistant has npm_packages)
+  become: true
+  ansible.builtin.apt:
+    name: npm
+    state: present
+  when: hermes_family_assistants | selectattr('npm_packages', 'defined') | list | length > 0
+
 - name: Install Chromium's system libraries (an assistant uses the browser toolset)
   become: true
   ansible.builtin.apt:

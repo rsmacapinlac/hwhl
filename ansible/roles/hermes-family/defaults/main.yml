@@ -42,6 +42,10 @@ hermes_family_github_owner: rsmacapinlac
 #   skill_env:     non-secret values skills need, written to ~/.hermes/.env (e.g. SEARXNG_URL)
 #   skill_secrets: secret keys copied from the assistant's secrets file into ~/.hermes/.env
 #   lan_allow:     [{addr, port}] LAN services only this account may reach (nftables skuid)
+#   npm_packages:  ['name@version'] npm packages installed for this account in ~/.local
+#                  (npm install -g --prefix ~/.local; skills ADR 0005), e.g. @actual-app/api@26.12.0
+#   skill_config:  {key: value} Hermes skill settings (skills.config.<key>, skills ADR 0001),
+#                  e.g. actual_budget.context_file
 #   webapp:        {port, username} gateway web app for Conduit, LAN only (password hash via
 #                  bin/hermes-family-webapp-password.py <name>)
 #   api_server:    {port} Hermes API server for the Hermes iOS app's manual setup, LAN only;

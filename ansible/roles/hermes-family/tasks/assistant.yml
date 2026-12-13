@@ -245,12 +245,34 @@
     access_time: preserve
   when: _chromium is changed
 
+# --- npm packages for skills (npm_packages), in the account's own ~/.local ---
+- name: "{{ assistant.name }} | read installed npm packages"
+  become: true
+  ansible.builtin.shell: |
+    runuser -l {{ assistant.name }} -c 'npm ls -g --prefix ~/.local --depth=0 --json'
+  register: _npm_ls
+  changed_when: false
+  check_mode: false   # read-only probe
+  failed_when: false
+  when: assistant.npm_packages is defined
+
+- name: "{{ assistant.name }} | install npm packages"
+  become: true
+  ansible.builtin.shell: |
+    runuser -l {{ assistant.name }} -c 'npm install -g --prefix ~/.local --no-fund --no-audit {{ item | quote }}'
+  loop: "{{ assistant.npm_packages | default([]) }}"
+  vars:
+    _name: "{{ item | regex_replace('^(@?[^@]+)@.*$', '\\1') }}"
+    _want: "{{ item | regex_replace('^@?[^@]+@?', '') }}"
+    _have: "{{ ((_npm_ls.stdout | default('{}') | from_json).dependencies | default({})).get(_name, {}).version | default('') }}"
+  when: assistant.npm_packages is defined and (_have == '' or (_want != '' and _have != _want))
+
 # --- Hermes config ---
 - name: "{{ assistant.name }} | read current settings"
   become: true
   ansible.builtin.shell: |
     runuser -l {{ assistant.name }} -c '{{ _hermes }} config get {{ item.key }}'
-  loop: "{{ (_settings | combine(_webapp_settings) | combine(_bw_settings) | combine(_litellm_settings)) | dict2items }}"
+  loop: "{{ (_settings | combine(_webapp_settings) | combine(_bw_settings) | combine(_litellm_settings) | combine(_skill_config)) | dict2items }}"
   loop_control:
     label: "{{ item.key }}"
   vars:
@@ -261,6 +283,10 @@
            'providers.litellm.key_env': 'LITELLM_API_KEY',
            'providers.litellm.transport': 'chat_completions',
            'fallback_providers': '[{provider: litellm, model: ' ~ hermes_family_litellm_fallback_model ~ '}]' } }}
+    # Skill settings (skill_config): skills.config.<key> in config.yaml
+    _skill_config: >-
+      {{ dict((assistant.skill_config | default({})).keys() | map('regex_replace', '^', 'skills.config.')
+              | zip((assistant.skill_config | default({})).values())) }}
     # Hermes' native Bitwarden backend, pinned to the root-owned binary
     _bw_settings: >-
       {{ {} if assistant.bitwarden is not defined else {
