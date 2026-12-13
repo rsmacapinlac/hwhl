@@ -44,11 +44,12 @@
 
 # LiteLLM config file deployment
 - name: Copy litellm config file
+  become: true
   copy:
     src: "{{ playbook_dir }}/../homelab_config/ansible/files/config/litellm/litellm-config.yaml"
     dest: /data/services/litellm/litellm-config.yaml
     owner: ansible
-    group: docker
+    group: "{{ litellm_container_gid }}"   # the image runs as nonroot; it holds API keys, so not world-readable
     mode: '0640'
   notify: restart litellm
 

@@ -3,3 +3,6 @@
 
 # Port configuration
 litellm_port: 4000
+
+# The image runs as nonroot (65532:65532); it must be able to read its config
+litellm_container_gid: 65532
