@@ -1,0 +1,6 @@
+# CrossPoint Sync Environment Configuration
+# Docs: https://github.com/crosspoint-reader/crosspoint-sync#configuration
+
+# Encrypts saved connector logins (Audiobookshelf API key) and turns connectors on.
+# Generated at setup. NEVER change it: saved logins become unreadable.
+TOKEN_ENC_KEY={{ crosspoint_sync_token_enc_key | default(lookup('ansible.builtin.password', '/dev/null', chars=['hexdigits'], length=64) | lower) }}

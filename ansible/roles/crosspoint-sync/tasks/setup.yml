@@ -1,0 +1,43 @@
+---
+# Setup tasks for CrossPoint Sync environment file creation
+# Run via: ansible-playbook site-setup.yml
+
+- name: Create crosspoint-sync config directory locally
+  file:
+    path: "{{ playbook_dir }}/../homelab_config/ansible/files/config/crosspoint-sync"
+    state: directory
+    mode: '0755'
+  delegate_to: 127.0.0.1
+  become: false
+
+- name: Check if environment file already exists
+  stat:
+    path: "{{ playbook_dir }}/../homelab_config/ansible/files/config/crosspoint-sync/environment"
+  register: crosspoint_sync_env_file
+  delegate_to: 127.0.0.1
+  become: false
+
+- name: Create environment file from template
+  template:
+    src: "{{ playbook_dir }}/roles/crosspoint-sync/templates/environment.j2"
+    dest: "{{ playbook_dir }}/../homelab_config/ansible/files/config/crosspoint-sync/environment"
+    mode: '0640'
+  when: not crosspoint_sync_env_file.stat.exists
+  delegate_to: 127.0.0.1
+  become: false
+
+- name: Display setup instructions
+  debug:
+    msg: |
+      CrossPoint Sync environment file created at: {{ playbook_dir }}/../homelab_config/ansible/files/config/crosspoint-sync/environment
+
+      TOKEN_ENC_KEY was generated randomly. Never change it: connector logins
+      (Audiobookshelf) saved under it become unreadable.
+
+      Sign-up is locked by default. For the first account, set
+      crosspoint_sync_registration_disabled: false in the inventory, deploy with
+        ansible-playbook site.yml --limit crosspoint_sync
+      register from the device, then remove the override and deploy again.
+  when: not crosspoint_sync_env_file.stat.exists
+  delegate_to: 127.0.0.1
+  become: false

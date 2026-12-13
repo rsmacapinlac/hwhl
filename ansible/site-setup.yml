@@ -133,6 +133,15 @@
       run_once: true
       when: groups['audiobookshelf'] is defined and groups['audiobookshelf'] | length > 0
 
+- name: "Setup CrossPoint Sync"
+  hosts: crosspoint_sync
+  connection: local
+  tasks:
+    - name: "Run CrossPoint Sync setup if group exists"
+      include_tasks: roles/crosspoint-sync/tasks/setup.yml
+      run_once: true
+      when: groups['crosspoint_sync'] is defined and groups['crosspoint_sync'] | length > 0
+
 - name: "Setup TubeArchivist"
   hosts: tubearchivist
   connection: local

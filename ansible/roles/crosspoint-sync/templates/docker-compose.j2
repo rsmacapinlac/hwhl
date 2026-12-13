@@ -1,0 +1,36 @@
+---
+services:
+  crosspoint-sync:
+    container_name: crosspoint-sync
+    image: ghcr.io/crosspoint-reader/crosspoint-sync:{{ crosspoint_sync_version }}
+    # No published port: TRUST_PROXY requires that only Traefik can reach it.
+    env_file:
+      - .env
+    environment:
+      - TZ={{ timezone | default('America/Vancouver') }}
+      - "LISTEN_ADDRESS=::"
+      - TRUST_PROXY=true
+      - REGISTRATION_DISABLED={{ crosspoint_sync_registration_disabled | string | lower }}
+      - METADATA_API={{ crosspoint_sync_metadata_api | string | lower }}
+    volumes:
+      - /data/containers/crosspoint-sync:/data
+    restart: unless-stopped
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.crosspoint-sync.entrypoints=http"
+      - "traefik.http.routers.crosspoint-sync.rule=Host(`crosspoint.{{ ansible_facts['hostname'] }}.{{ homelab_domain }}`)"
+      - "traefik.http.middlewares.crosspoint-sync-https-redirect.redirectscheme.scheme=https"
+      - "traefik.http.routers.crosspoint-sync.middlewares=crosspoint-sync-https-redirect"
+      - "traefik.http.routers.crosspoint-sync-secure.entrypoints=https"
+      - "traefik.http.routers.crosspoint-sync-secure.rule=Host(`crosspoint.{{ ansible_facts['hostname'] }}.{{ homelab_domain }}`)"
+      - "traefik.http.routers.crosspoint-sync-secure.tls=true"
+      - "traefik.http.routers.crosspoint-sync-secure.service=crosspoint-sync"
+      - "traefik.http.services.crosspoint-sync.loadbalancer.server.port=8080"
+      - "traefik.docker.network=proxy"
+    networks:
+      - proxy
+
+networks:
+  proxy:
+    name: proxy
+    external: true

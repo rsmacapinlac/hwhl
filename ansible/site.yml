@@ -211,6 +211,14 @@
       tags:
         - audiobookshelf
 
+# KOReader-sync server for CrossInk; syncs ebook progress into Audiobookshelf
+- hosts: "crosspoint_sync"
+  remote_user: ansible
+  roles:
+    - role: crosspoint-sync
+      tags:
+        - crosspoint-sync
+
 - hosts: "containers"
   remote_user: ansible
   roles:

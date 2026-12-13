@@ -1,0 +1,61 @@
+---
+# Environment file validation
+- name: Check if environment file exists
+  ansible.builtin.stat:
+    path: "{{ playbook_dir }}/../homelab_config/ansible/files/config/crosspoint-sync/environment"
+  register: env_file
+  delegate_to: localhost
+  become: false
+
+- name: Fail if environment file doesn't exist
+  fail:
+    msg: |
+      Environment file not found at {{ playbook_dir }}/../homelab_config/ansible/files/config/crosspoint-sync/environment
+      Please run site-setup.yml first to create the environment file.
+  when: not env_file.stat.exists
+
+- name: Create crosspoint-sync service folder
+  become: true
+  file:
+    path: /data/services/crosspoint-sync
+    state: directory
+    owner: ansible
+    group: docker
+    mode: '0755'
+
+# The image runs as the node user (uid 1000) and keeps its SQLite database here
+- name: Create crosspoint-sync data folder
+  become: true
+  file:
+    path: /data/containers/crosspoint-sync
+    state: directory
+    owner: 1000
+    group: 1000
+    mode: '0750'
+
+# Environment file deployment (holds TOKEN_ENC_KEY, which must never change)
+- name: Copy environment configuration
+  copy:
+    src: "{{ playbook_dir }}/../homelab_config/ansible/files/config/crosspoint-sync/environment"
+    dest: /data/services/crosspoint-sync/.env
+    owner: ansible
+    group: docker
+    mode: '0640'
+  notify: restart crosspoint-sync
+
+- name: Setup docker compose file for crosspoint-sync
+  template:
+    src: docker-compose.j2
+    dest: /data/services/crosspoint-sync/compose.yml
+    owner: ansible
+    group: docker
+    mode: '0644'
+  notify: restart crosspoint-sync
+
+- name: Run crosspoint-sync container
+  community.docker.docker_compose_v2:
+    project_src: /data/services/crosspoint-sync
+    files:
+      - compose.yml
+    state: present
+    remove_orphans: false

@@ -32,6 +32,7 @@ managed_hosts:
     navidrome:
     jellyfin:
     audiobookshelf:
+    crosspoint_sync:
     whisparr:
     jellyseerr:
     tdarr:

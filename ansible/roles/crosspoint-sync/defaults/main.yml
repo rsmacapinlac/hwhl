@@ -1,0 +1,15 @@
+---
+# CrossPoint Sync: KOReader-sync server for CrossInk/CrossPoint e-readers, with an
+# Audiobookshelf connector that keeps ABS's ebook (and audiobook) position in step.
+# https://github.com/crosspoint-reader/crosspoint-sync
+
+# Pinned to the build with the ABS position fix (#208, 2026-12-11); move to the
+# first semver release after 0.5.1, which will include it.
+crosspoint_sync_version: sha-1d49390
+
+# Lock sign-up once your account exists (the device can register itself).
+crosspoint_sync_registration_disabled: true
+
+# metadata.dev lookups send each book's title and author off-site for covers
+# and page counts. Off by default; nothing about sync depends on it.
+crosspoint_sync_metadata_api: false

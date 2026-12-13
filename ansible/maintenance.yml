@@ -222,6 +222,15 @@
       tags:
         - audiobookshelf
 
+- hosts: "crosspoint_sync"
+  remote_user: ansible
+  tasks:
+    - name: "Update CrossPoint Sync"
+      include_tasks: roles/crosspoint-sync/tasks/update.yml
+      when: groups['crosspoint_sync'] is defined and groups['crosspoint_sync'] | length > 0
+      tags:
+        - crosspoint-sync
+
 - hosts: "tubearchivist"
   remote_user: ansible
   tasks:
