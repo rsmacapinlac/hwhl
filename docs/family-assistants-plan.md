@@ -110,6 +110,28 @@ Pilot notes (2026-12-04), now in `roles/hermes-family`:
 Repeat Phase 2 per person with their tool scope. Each person creates their own Matrix
 account with a registration token, then DMs their assistant.
 
+**Cheryl's assistant: Gertie** (planning, 2026-12-06)
+
+- Repo `rsmacapinlac/gertiebot` (private) created from `norabot`'s structure. `SOUL.md` is
+  Cheryl's own definition of Gertie (2026-12-06), kept in her words, plus the fixed boundaries
+  (purchases and bookings need Cheryl's confirmation). Gertie's emoji is still Cheryl's to pick.
+- Shared skills: `skill_tiers: [core, adult]` loaded from the read-only
+  `/opt/macapinlac-assistant-skills` checkout; Gertie maintains them from her own writable clone
+  (ADR 0009). `nextcloud` and `vikunja`
+  need the `terminal` toolset and Gertie's own credentials in `hermes-family/cheryl.env`.
+- Nextcloud: same instance as Nora (`NEXTCLOUD_URL: https://nc.macapinlac.network`), with a
+  Nextcloud account of Gertie's own; Cheryl shares the folders Gertie may use.
+- Deployed 2026-12-06: account `cheryl`, bot `@cheryl-assistant` (display name Gertie), toolsets
+  `web, terminal, file, browser, vision, todo, skills, cronjob`, ChatGPT login done, web app on
+  `http://10.1.0.43:9120`, Nextcloud account `gertie` (household group, app password in
+  `cheryl.env`). Cheryl's Matrix account `@cheryl` was created with `register_new_matrix_user` and a
+  temporary password she changes on first sign-in.
+- The first run on a fresh account found a role bug: `hermes config get` exits 1 for unset keys
+  (`platform_toolsets.matrix`); the read task now tolerates "Config key not set".
+- Open: Gertie's Vaultwarden account and API key (`BW_CLIENTID`/`BW_CLIENTSECRET` in
+  `cheryl.env`), Cheryl's Google sign-in (`setup.py --auth-url`), Cheryl sharing Nextcloud folders
+  with `gertie`. No Vikunja for now.
+
 ### Phase 4 — Family group assistant
 
 Create `@family-assistant`. Ritchie creates the family room with E2EE and invites all
@@ -119,6 +141,10 @@ four, then `/sethome` in the room for reminders.
 ### Phase 5 — Operations
 
 - Updates: a `maintenance.yml` play that runs the Hermes updater per user and restarts its service.
+  Until then, run `hermes update --yes` from a shell as each account (not through the bot: its
+  terminal tool stops after 180 s and leaves the update half-done, as on 2026-12-09), then bump
+  `hermes_family_version`/`hermes_family_commit`. The role sets `approvals.deny` so the bots
+  cannot run `hermes update` themselves.
 - Backups: borg `/home/*/.hermes`. **It includes the Matrix crypto store**; losing
   `platforms/matrix/store/crypto.db` breaks the bot's E2EE identity.
 - Health: add the VM and per-user gateway services to the weekly check.
@@ -131,7 +157,7 @@ bootstrap that points at the bot repo.
 
 | Repo (private, GitHub `rsmacapinlac/`) | Holds | Assistant access |
 |---|---|---|
-| `macapinlac-assistant-skills` | Generic skills shared by every assistant, plus its own Hermes-only ADRs (revisited from GwenBot's 0001-0006: Hermes-native credentials and frontmatter, Node runtime, tiered layout, read-only checkout, bot-repo integration) | **Read-only to every assistant.** Changes go through reviewed commits. |
+| `macapinlac-assistant-skills` | Generic skills shared by every assistant, plus its own Hermes-only ADRs (revisited from GwenBot's 0001-0006: Hermes-native credentials and frontmatter, Node runtime, tiered layout, read-only checkout, bot-repo integration) | **Every assistant may commit and push** (its ADR 0009, 2026-12-07, superseding 0006), from its own clone with its own write deploy key. Assistants load the root-owned `/opt` checkout, which follows `main`. |
 | `norabot` | Nora's `AGENTS.md`, `SOUL.md`, `IDENTITY.md`, `USER.md` (Ritchie), `MEMORY.md`, `operations/hermes/SOUL.md` bootstrap, Nora-only `skills/` | **Nora may commit and push** with a deploy key for this repo only, like Gwen's standing authorization for `gwenbot`. |
 | `<name>bot`, one per later assistant | That assistant's identity and user context | Each deploy key reaches only its own repo, so one assistant can't read another's context or memory. |
 | `gwenbot` (existing) | Gwen: Ritchie's personal assistant, agent-agnostic (Claude Code, Pi, Codex, Hermes) | **Unchanged and independent.** Gwen does not depend on Hermes or load the shared repo. |
@@ -165,8 +191,11 @@ GwenBot's structure (identity and context only, no copied memory), scaffold
 
 Done:
 - `rsmacapinlac/macapinlac-assistant-skills` (private): Hermes-only ADRs 0001-0008 and
-  `core/nextcloud`. Checked out read-only at `/opt/macapinlac-assistant-skills`, pinned in
-  `roles/hermes-family` (`hermes_family_skills_version`).
+  `core/nextcloud`. Loaded read-only from `/opt/macapinlac-assistant-skills`, which follows `main`
+  (`hermes_family_skills_version`). Since 2026-12-07 (Ritchie's decision, its ADR 0009) every
+  assistant also has a writable clone at `~/workspace/macapinlac-assistant-skills` with its own
+  write deploy key, and pushes changes there; they reach all assistants on the next role run.
+  Ritchie accepted that one compromised assistant can change skills the others run.
 - `rsmacapinlac/norabot` (private): Nora's identity, user context, memory, bootstrap, and
   `skills/bluebubbles` (Ritchie's iMessage via the Mac mini's BlueBubbles, read-only helper,
   sends only with approval). Nora pushes with a write deploy key; the role only fast-forwards a
@@ -200,6 +229,14 @@ Done:
   The `conduit_push` plugin is pinned to Gwen's commit `0c68ec8c` (0.126.2). **The app pairs
   automatically over the dashboard connection** (no pairing code); notifications go via
   `push.milim.dev`, end-to-end encrypted.
+- Conduit removed (2026-12-10, Ritchie's choice): `conduit_push` dropped from Beatrice's and
+  Gertie's inventory entries and the plugin uninstalled (`hermes plugins remove conduit_push`)
+  from both accounts. The role only installs it when `conduit_push` is set; it never removes it.
+- Hermes iOS app (TestFlight, 2026-12-09): its manual setup asks for the **API server** (port
+  8642, Bearer `API_SERVER_KEY`), not the web app. Role option `api_server: {port}` binds it to the
+  VM's LAN address with a LAN-only input rule; the random key is `API_SERVER_KEY` in the
+  assistant's secrets file. Enabled for Beatrice (`ritchie`, 8642). Hermes warns that it is
+  network-reachable with an unsandboxed terminal: the same exposure as the web app.
 - Browser: Hermes' built-in `browser_exec` on its packaged headless Chromium (ADR 0008;
   `gwenbot`'s `agent-browser` skill not migrated). The role installs Chromium's Ubuntu libraries
   (`hermes_family_browser_packages`) and runs `hermes pm install chromium` for assistants with the
@@ -239,6 +276,21 @@ Done:
      boundaries and rollback. GwenBot is no longer an identity source or maintainer.
      Verify persona reload separately; a file copy does not establish adoption by an active session.
      It shares Nora's ChatGPT login.
+
+- LiteLLM fallback (2026-12-07): the `litellm` role on `family` (10.1.0.42:4000, Postgres
+  alongside), with the old Anthropic and OpenRouter keys. **Fallback only**: each assistant keeps
+  ChatGPT as its main model and Hermes switches to `kimi-k2.5` through LiteLLM when that fails
+  (`fallback_providers`, `providers.litellm`). Each assistant has its own virtual key
+  (`LITELLM_API_KEY` in its secrets file; alias `hermes-family-<name>`), limited to `kimi-k2.5`
+  with a $10 budget per 30 days; the role sets it up once the key is in the secrets file
+  (`hermes_family_litellm_url`), and the firewall lets every account reach the proxy. Matty's
+  `hwhl` profile has its own key (`hermes-family-ritchie-hwhl`, stored as `LITELLM_API_KEY_HWHL`
+  in `ritchie.env`), set by hand in `~/.hermes/profiles/hwhl/` because the role doesn't manage
+  profiles. Assistants use `http://litellm.family.macapinlac.network:4000/v1` (Pi-hole CNAME, UI at
+  `https://litellm.family.macapinlac.network/ui/`); the firewall opens only 10.1.0.42:4000
+  (`hermes_family_litellm_addr`), not `family`'s Traefik on 443, which would expose every service
+  there. Prompts are not stored in LiteLLM's spend logs. New keys: `POST /key/generate` with the
+  master key from `homelab_config/ansible/files/config/litellm/environment`.
 
 Hermes lessons:
 - Hermes blocks its provider and platform variables (`SEARXNG_URL`, `BLUEBUBBLES_*`, ...) from

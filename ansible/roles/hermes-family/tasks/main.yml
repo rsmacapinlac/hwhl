@@ -133,7 +133,7 @@
     _dk_pubkey: "{{ _skills_key.public_key }}"
     _dk_write: false
 
-- name: Check out shared skills at the pinned commit (root-owned, read-only to assistants)
+- name: Check out shared skills at {{ hermes_family_skills_version }} (root-owned; assistants push from their own clones)
   become: true
   ansible.builtin.git:
     repo: "{{ hermes_family_skills_repo }}"
@@ -142,7 +142,7 @@
     key_file: /root/.ssh/macapinlac-assistant-skills
     force: true
 
-- name: Shared skills are readable, not writable, by assistants
+- name: The loaded checkout is readable, not writable, by assistants
   become: true
   ansible.builtin.file:
     path: "{{ hermes_family_skills_dir }}"

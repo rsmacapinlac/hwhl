@@ -23,6 +23,10 @@ table inet filter {
     # {{ a.name }}'s web app (Conduit), LAN only
     ip saddr {{ hermes_family_webapp_from }} tcp dport {{ a.webapp.port }} accept
 {% endfor %}
+{% for a in hermes_family_assistants if a.api_server is defined %}
+    # {{ a.name }}'s API server (Hermes iOS app), LAN only
+    ip saddr {{ hermes_family_webapp_from }} tcp dport {{ a.api_server.port }} accept
+{% endfor %}
   }
 
   chain forward {
@@ -40,6 +44,10 @@ table inet filter {
 {% for item in hermes_family_lan_allow %}
     ip daddr {{ item.addr }} tcp dport {{ item.port }} accept
 {% endfor %}
+{% if hermes_family_litellm_url %}
+    # LiteLLM proxy (fallback model), every assistant
+    ip daddr {{ hermes_family_litellm_addr }} tcp dport {{ hermes_family_litellm_url | urlsplit('port') }} accept
+{% endif %}
 {% for a in hermes_family_assistants %}
 {%   for item in a.lan_allow | default([]) %}
     # {{ a.name }} only

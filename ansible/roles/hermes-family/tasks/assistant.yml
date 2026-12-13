@@ -163,9 +163,14 @@
         recurse: true
 
 # --- More repositories in ~/workspace (e.g. hwhl for a homelab control machine) ---
+# Every assistant also gets a writable clone of the shared skills repo, where it edits,
+# commits and pushes skills (that repo's ADR 0009); it still loads them from /opt
 - name: "{{ assistant.name }} | workspace repos"
   ansible.builtin.include_tasks: repo.yml
-  loop: "{{ assistant.workspace_repos | default([]) }}"
+  loop: >-
+    {{ (assistant.workspace_repos | default([]))
+       + [{'name': hermes_family_skills_repo | basename | regex_replace('[.]git$', ''),
+           'push': hermes_family_skills_push}] }}
   loop_control:
     loop_var: repo
     label: "{{ repo.name }}"
@@ -205,10 +210,11 @@
         group: "{{ assistant.name }}"
         mode: '0600'
 
-# --- Web app login (Conduit). Hash only; set with bin/hermes-family-webapp-password.py ---
-- name: "{{ assistant.name }} | is a web app password hash stored?"
+# --- Web app login (Conduit; hash only, set with bin/hermes-family-webapp-password.py) and LiteLLM key ---
+- name: "{{ assistant.name }} | are the web app hash and LiteLLM key stored?"
   ansible.builtin.set_fact:
     _webapp_ready: "{{ 'HERMES_DASHBOARD_BASIC_AUTH_PASSWORD_HASH=' in lookup('ansible.builtin.file', _secrets) }}"
+    _litellm_ready: "{{ (hermes_family_litellm_url | length > 0) and ('LITELLM_API_KEY=' in lookup('ansible.builtin.file', _secrets)) }}"
 
 - name: "{{ assistant.name }} | web app skipped: no password hash yet"
   ansible.builtin.debug:
@@ -244,10 +250,17 @@
   become: true
   ansible.builtin.shell: |
     runuser -l {{ assistant.name }} -c '{{ _hermes }} config get {{ item.key }}'
-  loop: "{{ (_settings | combine(_webapp_settings) | combine(_bw_settings)) | dict2items }}"
+  loop: "{{ (_settings | combine(_webapp_settings) | combine(_bw_settings) | combine(_litellm_settings)) | dict2items }}"
   loop_control:
     label: "{{ item.key }}"
   vars:
+    # LiteLLM as the fallback provider, once the assistant has its own virtual key
+    _litellm_settings: >-
+      {{ {} if not _litellm_ready else {
+           'providers.litellm.api': hermes_family_litellm_url,
+           'providers.litellm.key_env': 'LITELLM_API_KEY',
+           'providers.litellm.transport': 'chat_completions',
+           'fallback_providers': '[{provider: litellm, model: ' ~ hermes_family_litellm_fallback_model ~ '}]' } }}
     # Hermes' native Bitwarden backend, pinned to the root-owned binary
     _bw_settings: >-
       {{ {} if assistant.bitwarden is not defined else {
@@ -265,6 +278,9 @@
       model.default: "{{ assistant.model | default('gpt-6.1-sol') }}"
       platform_toolsets.matrix: "[{{ assistant.toolsets | join(', ') }}]"
       group_sessions_per_user: "true"
+      # The bot must not update its own install: its terminal tool stops after 180 s, which
+      # kills `hermes update` half-way (2026-12-09). Update from a shell instead.
+      approvals.deny: "{{ hermes_family_approvals_deny | to_json }}"
       # Hermes' built-in web_search on the household SearXNG (SEARXNG_URL in skill_env)
       web.search_backend: "{{ assistant.web_search_backend | default('searxng') }}"
       skills.external_dirs: >-
@@ -272,16 +288,55 @@
             + ([_home ~ '/workspace/' ~ assistant.bot_repo ~ '/skills'] if assistant.bot_repo is defined else [])) | join(', ') }}]
   register: _current
   changed_when: false
+  # A fresh install has no value for some keys (e.g. platform_toolsets.matrix): config get
+  # exits 1 with "Config key not set", and the next task sets it
+  failed_when: _current.rc != 0 and 'Config key not set' not in _current.stderr
 
 - name: "{{ assistant.name }} | apply settings"
   become: true
   ansible.builtin.shell: |
-    runuser -l {{ assistant.name }} -c '{{ _hermes }} config set {{ item.item.key }} "{{ item.item.value }}"'
+    runuser -l {{ assistant.name }} -c '{{ _hermes }} config set {{ item.item.key }} "{{ _value }}"'
+  vars:
+    # Escaped here: a '"' inside the single-quoted command line breaks Ansible's argument parsing
+    _value: "{{ item.item.value | replace('\"', '\\\"') }}"
   loop: "{{ _current.results }}"
   loop_control:
     label: "{{ item.item.key }}"
   # config get prints lists as YAML lines and scalars as-is; compare parsed
   when: (item.stdout | from_yaml) != (item.item.value | from_yaml)
+  notify: restart hermes gateways
+
+# Extra profiles on the same install (e.g. Matty's self-maintained hwhl profile) can run
+# `hermes update` too, so the deny list goes into each of them as well; nothing else of
+# theirs is managed here
+- name: "{{ assistant.name }} | find extra Hermes profiles"
+  become: true
+  ansible.builtin.find:
+    paths: "{{ _home }}/.hermes/profiles"
+    file_type: directory
+  register: _profiles
+
+- name: "{{ assistant.name }} | read each profile's deny list"
+  become: true
+  ansible.builtin.shell: |
+    runuser -l {{ assistant.name }} -c '{{ _hermes }} -p {{ item.path | basename }} config get approvals.deny'
+  loop: "{{ _profiles.files }}"
+  loop_control:
+    label: "{{ item.path | basename }}"
+  register: _profile_deny
+  changed_when: false
+  failed_when: _profile_deny.rc != 0 and 'Config key not set' not in _profile_deny.stderr
+
+- name: "{{ assistant.name }} | deny commands in each profile"
+  become: true
+  ansible.builtin.shell: |
+    runuser -l {{ assistant.name }} -c '{{ _hermes }} -p {{ item.item.path | basename }} config set approvals.deny "{{ _deny }}"'
+  vars:
+    _deny: "{{ hermes_family_approvals_deny | to_json | replace('\"', '\\\"') }}"
+  loop: "{{ _profile_deny.results }}"
+  loop_control:
+    label: "{{ item.item.path | basename }}"
+  when: (item.stdout | from_yaml) != hermes_family_approvals_deny
   notify: restart hermes gateways
 
 # --- Matrix credentials and policy (.env) ---
@@ -295,7 +350,7 @@
     group: "{{ assistant.name }}"
     mode: '0600'
     create: true
-  loop: "{{ (_matrix_env | combine(_recovery) | combine(assistant.skill_env | default({})) | combine(_skill_secrets) | combine(_webapp_env)) | dict2items }}"
+  loop: "{{ (_matrix_env | combine(_recovery) | combine(assistant.skill_env | default({})) | combine(_skill_secrets) | combine(_webapp_env) | combine(_api_env) | combine(_litellm_env)) | dict2items }}"
   loop_control:
     label: "{{ item.key }}"
   no_log: true
@@ -322,6 +377,15 @@
            'HERMES_DASHBOARD_BASIC_AUTH_PASSWORD': '',
            'HERMES_DASHBOARD_BASIC_AUTH_PASSWORD_HASH': "'" ~ _s.HERMES_DASHBOARD_BASIC_AUTH_PASSWORD_HASH ~ "'",
            'HERMES_DASHBOARD_BASIC_AUTH_SECRET': _s.HERMES_DASHBOARD_BASIC_AUTH_SECRET } }}
+    # API server (OpenAI-compatible, Bearer API_SERVER_KEY): the Hermes iOS app's manual setup.
+    # Bound to this host's LAN address; skipped until API_SERVER_KEY is in the secrets file
+    _api_env: >-
+      {{ {} if (assistant.api_server is not defined or 'API_SERVER_KEY' not in _s) else {
+           'API_SERVER_ENABLED': 'true',
+           'API_SERVER_KEY': _s.API_SERVER_KEY,
+           'API_SERVER_HOST': ansible_host,
+           'API_SERVER_PORT': assistant.api_server.port | string } }}
+    _litellm_env: "{{ {'LITELLM_API_KEY': _s.LITELLM_API_KEY} if _litellm_ready else {} }}"
     # Skill secrets named in skill_secrets, copied from the secrets file when present
     _skill_secrets: "{{ dict(_s | dict2items | selectattr('key', 'in', assistant.skill_secrets | default([])) | map(attribute='key') | zip(_s | dict2items | selectattr('key', 'in', assistant.skill_secrets | default([])) | map(attribute='value'))) }}"
   notify: restart hermes gateways
@@ -420,6 +484,7 @@
       register: _bw_status
       changed_when: false
       failed_when: false
+      check_mode: false   # read-only probe; dry runs need its answer
 
     - name: "{{ assistant.name }} | point bw at {{ assistant.bitwarden.server }}"
       become: true

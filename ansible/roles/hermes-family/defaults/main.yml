@@ -2,17 +2,29 @@
 # Family AI assistants: one Linux account and one Hermes install per assistant,
 # each a Matrix bot. Plan: docs/family-assistants-plan.md
 
-# Hermes release every assistant is installed at (git tag and its commit)
-hermes_family_version: v0.23.5
-hermes_family_commit: a428f5344f777ccafe389c79d5b09384abef1437
+# Hermes release new assistants are installed at (git tag and its commit). The role installs
+# only when Hermes is missing and never upgrades: an existing install is moved with
+# `hermes update` run from a shell as that account, never through the bot (its terminal tool
+# stops after 180 s and leaves the update half-done, as on 2026-12-09). Keep this in step
+# with the VM afterwards.
+hermes_family_version: v1.0.0
+hermes_family_commit: 2e0157dd930767521e3f9ed1a7f61a7b59a0576d
+
+# Terminal commands no assistant may run, even when approved (Hermes approvals.deny:
+# case-insensitive fnmatch globs). Applied to every profile of each assistant's install.
+hermes_family_approvals_deny:
+  - "*hermes update*"
 hermes_family_installer_url: https://hermes-agent.nousresearch.com/install.sh
 
 hermes_family_homeserver: "https://chat.{{ homelab_domain }}"
 
-# Shared skills (rsmacapinlac/macapinlac-assistant-skills): one root-owned,
-# read-only checkout at a pinned commit (that repo's ADR 0006)
+# Shared skills (rsmacapinlac/macapinlac-assistant-skills). Assistants load one root-owned
+# checkout that follows main (moved on each role run), and each assistant edits, commits and
+# pushes in its own writable clone at ~/workspace/macapinlac-assistant-skills (that repo's
+# ADR 0009, decided by Ritchie 2026-12-07; it replaces ADR 0006's read-only rule)
 hermes_family_skills_repo: git@github.com:rsmacapinlac/macapinlac-assistant-skills.git
-hermes_family_skills_version: b643bc3
+hermes_family_skills_version: main
+hermes_family_skills_push: true     # every assistant gets a write deploy key
 hermes_family_skills_dir: /opt/macapinlac-assistant-skills
 hermes_family_github_owner: rsmacapinlac
 
@@ -32,6 +44,8 @@ hermes_family_github_owner: rsmacapinlac
 #   lan_allow:     [{addr, port}] LAN services only this account may reach (nftables skuid)
 #   webapp:        {port, username} gateway web app for Conduit, LAN only (password hash via
 #                  bin/hermes-family-webapp-password.py <name>)
+#   api_server:    {port} Hermes API server for the Hermes iOS app's manual setup, LAN only;
+#                  needs API_SERVER_KEY (random) in the assistant's secrets file
 #   conduit_push:  commit SHA of kaishi00/hermes-conduit-notifier to install (push plugin)
 #   bitwarden:     {server} Vaultwarden URL for Hermes' native Bitwarden backend; signs in with
 #                  BW_CLIENTID/BW_CLIENTSECRET (the assistant's own account API key) from its secrets
@@ -49,6 +63,16 @@ hermes_family_github_owner: rsmacapinlac
 #   ssh_authorized_keys: public keys that may SSH in as this account (e.g. the laptop, for the
 #                  sync-control-machines skill)
 hermes_family_assistants: []
+
+# --- LiteLLM fallback (docs/family-assistants-plan.md) ---
+# When set, every assistant whose secrets file has LITELLM_API_KEY (its own LiteLLM virtual key,
+# with its own budget) falls back to this model through the proxy when its main model fails
+# (rate limits, outages). The firewall lets every account reach the proxy's address and port.
+hermes_family_litellm_url: ""             # e.g. http://litellm.family.macapinlac.network:4000/v1
+# The firewall needs the proxy's IP when the URL uses a name. Use LiteLLM's own port, not
+# Traefik's 443: that would open every service on the host's Traefik to the assistants.
+hermes_family_litellm_addr: "{{ hermes_family_litellm_url | urlsplit('hostname') }}"
+hermes_family_litellm_fallback_model: kimi-k2.5
 
 # --- hwhl control-machine tooling (assistants with homelab_control) ---
 # Versions match the laptop control machine

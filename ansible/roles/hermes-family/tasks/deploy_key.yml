@@ -5,6 +5,7 @@
   ansible.builtin.command: gh repo deploy-key list -R {{ _dk_repo }}
   register: _dk_list
   changed_when: false
+  check_mode: false   # read-only probe; dry runs need its answer
   delegate_to: localhost
   become: false
 
