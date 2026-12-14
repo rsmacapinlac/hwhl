@@ -26,6 +26,11 @@ class AccountLanAllowTests(unittest.TestCase):
         self.assertEqual(rendered.count(expected), 1)
         self.assertLess(rendered.index(expected), rendered.index('ip daddr @lan counter reject'))
         self.assertNotIn('meta skuid "cheryl" ip daddr @lan accept', rendered)
+        actual = 'meta skuid "cheryl" ip daddr 10.1.0.42 tcp dport 443 accept'
+        self.assertEqual(rendered.count(actual), 1)
+        self.assertLess(rendered.index(actual), rendered.index('ip daddr @lan counter reject'))
+        self.assertNotIn('ip daddr 10.1.0.42 tcp dport 443 accept\n',
+                         rendered.replace(actual + '\n', ''))
 
 
 if __name__ == '__main__':

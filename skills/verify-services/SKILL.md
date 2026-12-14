@@ -28,6 +28,16 @@ This skill assumes `AGENTS.md` has already been read for repository layout, safe
    1. `python3 .claude/skills/verify-services/scripts/diun_collect.py` — queries each host's running Diun container for cached upstream registry metadata. Avoids Docker Hub rate limits because Diun already fetches this daily. Writes `tmp/<repository-name>.diun_cache.json`.
    2. `python3 .claude/skills/verify-services/scripts/registry_version_report.py` — uses the Diun cache as the primary version source, falling back to direct registry queries only for images Diun does not watch. Writes `tmp/<repository-name>.web-expected-version-report.md` and prints the full report.
 
+## Account-scoped service reachability
+
+For a per-assistant failure, probe as the affected Linux account, not the LAN-enabled
+control account. Use explicit single-host inventory (`-i '10.1.0.43,'` and a matching
+limit) to avoid loading unrelated secret-bearing inventory. An unauthenticated
+endpoint and an installed dependency do not establish authenticated functionality.
+For Gertie Actual deployment, syntax checks, structural firewall verification and
+the normal-runtime authentication boundary, follow `docs/gertie-actual-access.md`;
+never source assistant secret files or render a full firewall from stale inventory.
+
 ## Helper scripts
 
 Scripts live under `scripts/` following the Agent Skills directory convention. References are relative to this skill directory.
