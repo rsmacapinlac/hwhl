@@ -572,7 +572,11 @@
   remote_user: ansible
   tasks:
     - name: "Update AzuraCast"
-      include_tasks: roles/azuracast/tasks/update.yml
+      include_tasks:
+        file: roles/azuracast/tasks/update.yml
+        apply:
+          tags:
+            - azuracast
       when: groups['azuracast'] is defined and groups['azuracast'] | length > 0
       tags:
         - azuracast
