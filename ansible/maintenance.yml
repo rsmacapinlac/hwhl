@@ -445,6 +445,14 @@
       tags:
         - litellm
 
+- hosts: "actualbudget"
+  remote_user: ansible
+  tasks:
+    - name: "Update Actual Budget"
+      include_tasks: roles/actualbudget/tasks/update.yml
+      tags:
+        - actualbudget
+
 - hosts: "paperclip"
   remote_user: ansible
   tasks:

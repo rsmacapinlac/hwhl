@@ -1,0 +1,5 @@
+---
+# Actual Budget (https://actualbudget.org): self-hosted envelope budgeting server
+actualbudget_port: 5006
+actualbudget_subdomain: actual
+actualbudget_data_path: /data/containers/actualbudget

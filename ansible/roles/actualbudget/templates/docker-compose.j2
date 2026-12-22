@@ -1,0 +1,33 @@
+services:
+  actualbudget:
+    container_name: actualbudget
+    image: actualbudget/actual-server:latest
+    restart: unless-stopped
+    environment:
+      - TZ={{ timezone | default('America/Vancouver') }}
+    ports:
+      - '{{ actualbudget_port }}:5006'
+    volumes:
+      - {{ actualbudget_data_path }}:/data
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.actualbudget.entrypoints=http"
+      - "traefik.http.routers.actualbudget.rule=Host(`{{ actualbudget_subdomain }}.{{ ansible_facts['hostname'] }}.{{ homelab_domain }}`)"
+
+      - "traefik.http.middlewares.actualbudget-https-redirect.redirectscheme.scheme=https"
+      - "traefik.http.routers.actualbudget.middlewares=actualbudget-https-redirect"
+
+      - "traefik.http.routers.actualbudget-secure.entrypoints=https"
+      - "traefik.http.routers.actualbudget-secure.rule=Host(`{{ actualbudget_subdomain }}.{{ ansible_facts['hostname'] }}.{{ homelab_domain }}`)"
+      - "traefik.http.routers.actualbudget-secure.tls=true"
+      - "traefik.http.routers.actualbudget-secure.service=actualbudget"
+
+      - "traefik.http.services.actualbudget.loadbalancer.server.port=5006"
+      - "traefik.docker.network=proxy"
+    networks:
+      - proxy
+
+networks:
+  proxy:
+    name: proxy
+    external: true

@@ -1,0 +1,43 @@
+---
+# No env file: Actual has no secrets to configure (the server password is set
+# in the web UI on first visit and stored in the data folder).
+
+- name: Check if actualbudget container exists
+  community.docker.docker_container_info:
+    name: actualbudget
+  register: service_container
+  ignore_errors: true
+
+- name: Create services folder
+  become: true
+  ansible.builtin.file:
+    path: /data/services/actualbudget
+    state: directory
+    owner: ansible
+    group: docker
+    mode: '0755'
+
+- name: Create data folder
+  become: true
+  ansible.builtin.file:
+    path: "{{ actualbudget_data_path }}"
+    state: directory
+    mode: '0755'
+
+- name: Setup docker compose file for Actual Budget
+  ansible.builtin.template:
+    src: docker-compose.j2
+    dest: /data/services/actualbudget/compose.yml
+    owner: ansible
+    group: docker
+    mode: '0644'
+  notify: restart actualbudget
+
+- name: Run actualbudget container
+  community.docker.docker_compose_v2:
+    project_src: /data/services/actualbudget
+    files:
+      - compose.yml
+    state: present
+    remove_orphans: false
+  when: not service_container.container.State.Running | default(false)

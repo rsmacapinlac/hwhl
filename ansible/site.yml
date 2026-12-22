@@ -523,6 +523,13 @@
         - synapse
         - matrix
 
+- hosts: "actualbudget"
+  remote_user: ansible
+  roles:
+    - role: actualbudget
+      tags:
+        - actualbudget
+
 # Family AI assistants (Hermes on Matrix), docs/family-assistants-plan.md
 - hosts: "hermes_family"
   remote_user: ansible
