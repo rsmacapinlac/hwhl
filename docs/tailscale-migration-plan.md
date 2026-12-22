@@ -332,7 +332,7 @@ LAN services on other hosts aren't affected.
    - A `ts-forward` rule accepting traffic in from `tailscale0`.
    - A MASQUERADE rule in `ts-postrouting` (that's the SNAT).
 
-   If `ts-forward` is missing or sits behind a rule that drops the traffic, end-to-end tests in Phase 5 will fail with timeouts. The fix is a `DOCKER-USER` accept rule for `-i tailscale0` (and established return traffic), made persistent by the role. Add it to the role only if the test shows it's needed.
+   On edge, Tailscale must run in nftables mode (`TS_DEBUG_FIREWALL_MODE=nftables`, set in the role since 2026-12-21). Left to detect, it wrote legacy iptables rules, which Docker's nft `FORWARD` drop policy overrides. Check with `nft list chain ip filter FORWARD`: `jump ts-forward` must be the first rule. `iptables -S ts-forward` can't display nft-native chains, so use `nft`.
 5. **Make the forwarding sysctl explicit.** Docker turns `ip_forward` on today, but don't rely on Docker for it. Add a task to the role that writes `/etc/sysctl.d/99-tailscale.conf` with `net.ipv4.ip_forward = 1`. Re-run the role, and check the sysctl applies inside the unprivileged CT. If it can't be set in there, log it and rely on Docker's.
 6. **Check the state is backed up.** borgbackup on edge should cover `/data/containers`. Confirm `/data/containers/tailscale` is in the next archive.
    - The state holds the node key, so treat the archive as sensitive (it already holds wg-easy's private keys).
@@ -368,7 +368,7 @@ LAN services on other hosts aren't affected.
    | P2 | One service on each other Traefik host (`family`, `media`, `vcr`, `drive`, `edge`) | Loads |
    | P3 | `https://vault.macapinlac.network` (public, via Cloudflare) | Loads. It doesn't use the tunnel |
    | P4 | A non-homelab site, plus an IP-check site | Loads; shows the **cellular** IP, not home's (no exit node) |
-   | P5 | `http://assistants.int.macapinlac.network:9119` (Beatrice) | Loads (admin grant) |
+   | P5 | `http://10.1.0.43:9119` (Beatrice) | Sign-in page loads (admin grant). Use the IP: the Hermes web app only accepts the host in its `public_url` (`http://10.1.0.43:<port>`), so the `assistants.int` name gets `400 Invalid Host header`, on the LAN too |
    | P6 | Jellyfin or Plex: play something for 5+ minutes | Smooth |
    | P7 | Tailscale app → edge → connection | **Direct**, not "relay". Or from a laptop: `tailscale ping edge` says `via <ip>:<port>`, not `via DERP` |
 
@@ -415,15 +415,16 @@ LAN services on other hosts aren't affected.
    - The device shows under their user.
    - They're in `group:family`. That comes from the policy, since the group lists their email.
 4. **Android only:** Settings → Network → Private DNS must be **Off** or **Automatic**, not a named provider like `dns.google`. A named provider bypasses split DNS.
+4a. **Per-app cellular data:** on iPhone, Settings → Cellular, and on Android, the app's mobile-data setting. Check that it's **on** for every app they'll use away from home (Jellyfin, Immich, Audiobookshelf…) **and for Tailscale**. If it's off, the app says "server offline" or "could not connect" on cellular while Safari works, which looks like a Tailscale fault but isn't (found 2026-12-21).
 5. **On cellular, check:**
 
    | # | Test | Expect |
    |---|---|---|
    | F1 | `https://tubearchivist.ritchie.macapinlac.network` | Loads |
    | F2 | Their everyday services (Immich, Jellyfin, Audiobookshelf…) in the apps they use | Work. Apps with a saved server URL must use the `https://…macapinlac.network` name, not a bare IP and port, because family only get 80/443 |
-   | F3 | **Cheryl only:** `http://assistants.int.macapinlac.network:9120`; then the Hermes app or Conduit set to the same URL | Gertie's login page; the app connects |
+   | F3 | **Cheryl only:** `http://10.1.0.43:9120`; then the Hermes app or Conduit set to the same URL | Gertie's login page; the app connects. Use the IP, not the `assistants.int` name (see P5) |
    | F4 | `https://10.1.0.140:8006` (Proxmox) | **Fails**, by design |
-   | F5 | **Cheryl:** `http://assistants.int.macapinlac.network:9119`. **Chyler/Mack:** `:9120` | **Fails**, by design |
+   | F5 | **Cheryl:** `http://10.1.0.43:9119`. **Chyler/Mack:** `http://10.1.0.43:9120` | **Fails** (times out), by design |
    | F6 | A non-homelab site | Loads normally; their IP isn't home's |
 
 6. Tell them:
@@ -594,6 +595,21 @@ Only do this if edge downtime turns out to matter. While pve1 is down for mainte
 | 2026-12-21 | 1 | Policy file | Ready | `homelab_config/ansible/files/config/tailscale/policy.hujson`, to paste into the admin console |
 | 2026-12-21 | 1 | 1. Create the tailnet | Done | `macapinlac.com`, owner ritchie@, free plan |
 | 2026-12-21 | 1 | 2–5. Approval, DNS, policy, auth key | Done | Per Ritchie: new-user approval on, split DNS to the three Pi-holes, policy saved (its tests pass). Auth key is in the env file (checked: `tskey-auth…`, not shown); 1-day expiry, so Phase 4 by about 2026-12-22 evening or generate a new one. **Exit gate passed** |
+| 2026-12-21 | 2 | 5. Commit and sync | Done | `e511355` role, `c3fc3dc` plan/TODO (rebased onto Matty's unpushed `8b2b774`, Cheryl Actual access; pushed with Ritchie's OK, VM fast-forwarded). Sync: 38 pushed, serial 581 both |
+| 2026-12-21 | 3 | 1–3. tfvars, targeted plan, apply | Done | Plan: only `enable_tun_device[0]` created. Applied 18:24; edge rebooted, back in under a minute |
+| 2026-12-21 | 3 | 4–6. Checks | Done | `/dev/net/tun` present, and `ip tuntap add` works inside edge. All 6 edge containers up; vault/chat 200 (LAN and via Cloudflare); full plan: no changes. Found: the module's `lxc.cdev.allow` line is not a valid Proxmox key (`unable to parse config`, ignored). Harmless, since Proxmox's common.conf already allows 10:200 and the bind mount does the work. Pre-existing (vcr has the same) |
+| 2026-12-21 | 3 | 7. Sync | Done | serial 583 both |
+| 2026-12-21 | 3 | 5. WireGuard from phone on cellular | Done | Ritchie: connected and loaded a service. **Exit gate passed** |
+| 2026-12-21 | 4 | 1. Dry run and deploy | Done | `--check --diff` **printed the env file, auth key included, into the session output**. Fixed: `diff: false` on the env copy. The key was used up a minute later and is now blanked in both copies. First deploy started the container, then the handler recreated it; fixed (the handler skips a container that didn't exist before the run) |
+| 2026-12-21 | 4 | 2–3. Node, route approval | Done | `edge.tailcfd30.ts.net`, 100.80.34.77, `tag:subnet-router`, no key expiry. `10.1.0.0/24` is a primary route, so `autoApprovers` worked. SNAT on, `CorpDNS: false`, no exit node |
+| 2026-12-21 | 4 | 4. Forwarding through Docker's firewall | Fixed | Left to detect, Tailscale wrote **legacy iptables** rules, so Docker's nft `FORWARD` (policy drop) would have dropped routed traffic. Set `TS_DEBUG_FIREWALL_MODE=nftables`: `jump ts-forward` is now the first rule in Docker's `FORWARD`, masquerade is in `ts-postrouting`, and no legacy rules are left. Not yet proven with traffic (Phase 5) |
+| 2026-12-21 | 4 | 5–7. sysctl, backup, key | Done | `/etc/sysctl.d/99-tailscale.conf` applied. borg mounts `/data/containers` (includes tailscale state). Key blanked; restart came back `Running` without it. Re-run `changed=0`. edge's DNS unchanged. **Exit gate passed** |
+| 2026-12-21 | 5 | P5 | Retry by IP (Ritchie) | `assistants.int…:9119` gave `400 Invalid Host header`: the Hermes web app's host check, reproduced from the LAN without Tailscale. `http://10.1.0.43:9119` works. P5/F3/F5 now use the IP. Accepting the name belongs to the parked assistants work |
+| 2026-12-21 | 5 | P7 | Relay | Phone (`yaoyoruzo`) connects via DERP "sea", not direct. The TP-Link has no UPnP/NAT-PMP. Ritchie accepts slow (no `41641/udp` forward for now) |
+| 2026-12-21 | 5 | P6 / Jellyfin app | Investigating | Safari plays on both Jellyfins over Tailscale (slow, relayed). The **official Jellyfin iOS app** says "could not connect" for `https://jellyfin.ritchie.macapinlac.network` (Local Network permission on). A temporary count-only nft table on edge (since removed) showed the app's connections reaching 10.1.0.36:443; cert, `/System/Info/Public` and `/web/` are all fine. The saved `media.macapinlac.network` (public, via Cloudflare, bypasses Tailscale) also shows offline. Next: the same app test at home with Tailscale off |
+| 2026-12-21 | 5 | P6 / Jellyfin app | Resolved | Cause: iOS **cellular data was off for the Jellyfin app** (Settings → Cellular). Not Tailscale. Found with an app-only count on edge: 0 packets from the tailnet during the attempt. Counters removed |
+| 2026-12-21 | 5 | P1–P6 (phone) | Pass | Ritchie: everything works on cellular (P5 by IP; P6 slow over the relay, accepted). Still to do: the laptop (step 3), and 2 days on Tailscale instead of WireGuard (exit gate) |
+| 2026-12-21 | 5 | 3. Laptop (onoda) | Deferred | Tailscale isn't installed on onoda yet (Ritchie). Do the route check (`ip route get 10.1.0.10` must stay on `wlp61s0` at home) when it's installed. Not a blocker for Phase 6 |
 | 2026-12-21 | 2 | 1–4. Role, wiring, env file, checks | Done | `ansible/roles/tailscale/`; `site.yml`, `maintenance.yml` (with `apply: tags:`), `site-setup.yml`. `setup.yml` and `update.yml` spell out paths because bare includes don't load role defaults. Env file created (key still empty). Syntax checks pass; `--check` on edge stops at the tun-device precondition, as intended |
 
 ### 13.1 Open questions
