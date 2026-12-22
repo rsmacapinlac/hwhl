@@ -1,6 +1,9 @@
 ---
-# Env changes only take effect on recreate (state: restarted keeps the old env)
+# Env changes only take effect on recreate (state: restarted keeps the old env).
+# Skipped when the container didn't exist before this run: "Run tailscale
+# container" has just started it with the current files.
 - name: recreate tailscale
+  when: tailscale_container.exists | default(false)
   community.docker.docker_compose_v2:
     project_src: "{{ tailscale_service_dir }}"
     files:

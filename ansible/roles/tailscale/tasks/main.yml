@@ -63,6 +63,7 @@
     group: root
     mode: '0700'
 
+# Holds the auth key: never show it in --diff output
 - name: Copy environment configuration
   ansible.builtin.copy:
     src: "{{ tailscale_env_file }}"
@@ -70,6 +71,7 @@
     owner: ansible
     group: docker
     mode: '0640'
+  diff: false
   notify: recreate tailscale
 
 - name: Setup docker compose file for tailscale

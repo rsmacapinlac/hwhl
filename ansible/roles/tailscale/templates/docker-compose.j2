@@ -17,6 +17,10 @@ services:
       TS_AUTH_ONCE: "true"
       # Don't let Tailscale rewrite the host's /etc/resolv.conf
       TS_ACCEPT_DNS: "false"
+      # Use nftables, as Docker does on the host. Left to detect, it chose legacy
+      # iptables, and then Docker's nft FORWARD chain (policy drop) dropped routed
+      # tailnet traffic that Tailscale's legacy rules had accepted
+      TS_DEBUG_FIREWALL_MODE: "nftables"
       TS_ROUTES: "{{ tailscale_routes }}"
       TS_EXTRA_ARGS: "--advertise-tags={{ tailscale_tags }}"
     volumes:
