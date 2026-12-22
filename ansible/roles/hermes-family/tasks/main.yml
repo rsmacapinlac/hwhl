@@ -16,6 +16,39 @@
     update_cache: true
     cache_valid_time: 3600
 
+# --- Time sync: plain NTP pools next to Ubuntu's NTS ones (see hermes_family_ntp_pools) ---
+- name: Add plain NTP pools for chrony
+  become: true
+  ansible.builtin.copy:
+    dest: /etc/chrony/sources.d/homelab-ntp-pools.sources
+    content: |
+      # Managed by Ansible (hermes-family role, hermes_family_ntp_pools)
+      {% for pool in hermes_family_ntp_pools %}
+      pool {{ pool }} iburst maxsources 4
+      {% endfor %}
+    owner: root
+    group: root
+    mode: "0644"
+  notify: reload chrony sources
+  tags: [chrony]
+
+# With NTS sources configured, the default authselectmode (mix) only selects unauthenticated
+# sources that agree with a majority of the NTS ones, so none while NTS is unreachable, and
+# `prefer` makes them noselect. `ignore` treats both alike; Ubuntu's NTS pools keep their own
+# `prefer` option, so chrony still favours them if they ever become reachable.
+- name: Let chrony select the plain NTP pools
+  become: true
+  ansible.builtin.copy:
+    dest: /etc/chrony/conf.d/homelab-authselect.conf
+    content: |
+      # Managed by Ansible (hermes-family role)
+      authselectmode ignore
+    owner: root
+    group: root
+    mode: "0644"
+  notify: restart chrony
+  tags: [chrony]
+
 - name: Install npm (an assistant has npm_packages)
   become: true
   ansible.builtin.apt:

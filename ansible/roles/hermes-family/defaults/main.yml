@@ -116,6 +116,15 @@ hermes_family_bw_version: 2026.11.1
 hermes_family_bw_url: "https://github.com/bitwarden/clients/releases/download/cli-v{{ hermes_family_bw_version }}/bw-oss-linux-{{ hermes_family_bw_version }}.zip"
 hermes_family_bw_sha256: 242d77fa741230cbc2f4972eecfc709c73e431cb46adfbd6dade1f367e5a5262
 
+# --- Time sync (chrony) ---
+# Ubuntu 26.04 ships NTS-only pools (/etc/chrony/sources.d/ubuntu-ntp-pools.sources),
+# and NTS doesn't get through from this LAN: it fails from pve1 as well (2026-12-21),
+# so the VM never synced. Add plain NTP pools, like the Proxmox nodes use, with
+# authselectmode ignore (tasks/main.yml). Ubuntu's NTS pools stay in place with their own
+# `prefer`, so chrony favours them if NTS starts working.
+hermes_family_ntp_pools:
+  - 2.debian.pool.ntp.org
+
 # --- Egress firewall (nftables) ---
 # Agents act on prompts that can carry prompt injection, so the VM may reach
 # the internet but not the rest of the LAN, except these.
