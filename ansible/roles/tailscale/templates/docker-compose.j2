@@ -1,0 +1,29 @@
+services:
+  tailscale:
+    image: {{ tailscale_image }}
+    container_name: tailscale
+    hostname: {{ tailscale_hostname }}
+    # Shares the host's network stack: tailscale0 lives on the host, and it
+    # routes and SNATs tailnet traffic onto the LAN
+    network_mode: host
+    env_file:
+      - .env
+    environment:
+      TS_HOSTNAME: "{{ tailscale_hostname }}"
+      TS_STATE_DIR: /var/lib/tailscale
+      # Kernel networking (the image defaults to userspace)
+      TS_USERSPACE: "false"
+      # Log in only when there's no saved state, so the spent key is never retried
+      TS_AUTH_ONCE: "true"
+      # Don't let Tailscale rewrite the host's /etc/resolv.conf
+      TS_ACCEPT_DNS: "false"
+      TS_ROUTES: "{{ tailscale_routes }}"
+      TS_EXTRA_ARGS: "--advertise-tags={{ tailscale_tags }}"
+    volumes:
+      - {{ tailscale_state_dir }}:/var/lib/tailscale
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    restart: unless-stopped

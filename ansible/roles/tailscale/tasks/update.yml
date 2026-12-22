@@ -1,0 +1,47 @@
+---
+# Update tasks for Tailscale
+# Pulls latest image and recreates container. Node state survives in
+# /data/containers/tailscale, so no auth key is needed.
+# Run via: ansible-playbook maintenance.yml (a bare include, so role defaults
+# aren't loaded: the path is spelled out)
+
+- name: Update tailscale container with latest image
+  community.docker.docker_compose_v2:
+    project_src: /data/services/tailscale
+    files:
+      - compose.yml
+    state: present
+    pull: always
+    recreate: always
+    remove_orphans: false
+  register: compose_update
+  ignore_errors: true
+
+- name: Wait until tailscale is logged in again
+  ansible.builtin.command: docker exec tailscale tailscale status --json
+  register: tailscale_status
+  changed_when: false
+  failed_when: false
+  until: >-
+    tailscale_status.rc == 0 and
+    (tailscale_status.stdout | from_json).BackendState == 'Running'
+  retries: 10
+  delay: 3
+  when: compose_update is succeeded
+
+- name: Display update status
+  debug:
+    msg: >-
+      tailscale updated; BackendState:
+      {{ (tailscale_status.stdout | default('{}') | from_json).BackendState | default('unknown') }}
+  when: compose_update is succeeded
+
+- name: Display skip message when service unavailable
+  debug:
+    msg: "Skipped tailscale update - service unavailable or update failed"
+  when: compose_update is failed
+
+- name: Remove dangling images
+  command: docker image prune -f
+  changed_when: true
+  when: compose_update is succeeded

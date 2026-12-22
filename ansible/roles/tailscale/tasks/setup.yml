@@ -1,0 +1,39 @@
+---
+# Setup tasks for environment file creation
+# Run via: ansible-playbook site-setup.yml (a bare include_tasks, so role defaults
+# aren't loaded here: paths are spelled out, as in wg-easy's setup.yml)
+
+- name: Create tailscale config directory locally
+  file:
+    path: "{{ playbook_dir }}/../homelab_config/ansible/files/config/tailscale"
+    state: directory
+    mode: '0700'
+  delegate_to: 127.0.0.1
+  become: false
+
+- name: Check if environment file already exists
+  stat:
+    path: "{{ playbook_dir }}/../homelab_config/ansible/files/config/tailscale/environment"
+  register: tailscale_env_stat
+  delegate_to: 127.0.0.1
+  become: false
+
+- name: Create environment file from template
+  template:
+    src: ../templates/environment.j2
+    dest: "{{ playbook_dir }}/../homelab_config/ansible/files/config/tailscale/environment"
+    mode: '0600'
+  when: not tailscale_env_stat.stat.exists
+  delegate_to: 127.0.0.1
+  become: false
+
+- name: Display setup instructions
+  debug:
+    msg: |
+      Tailscale environment file created at: {{ playbook_dir }}/../homelab_config/ansible/files/config/tailscale/environment
+
+      Put a single-use, pre-approved auth key tagged tag:subnet-router in TS_AUTHKEY
+      (docs/tailscale-migration-plan.md, Phase 1). Edge also needs /dev/net/tun (Phase 3).
+
+      Then deploy with: ./bin/ansible-playbook.sh site.yml --limit edge --tags tailscale
+  when: not tailscale_env_stat.stat.exists

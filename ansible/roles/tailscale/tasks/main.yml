@@ -1,0 +1,125 @@
+---
+# --- Preconditions ---
+- name: Check if environment file exists
+  ansible.builtin.stat:
+    path: "{{ tailscale_env_file }}"
+  register: tailscale_env_stat
+  delegate_to: localhost
+  become: false
+
+- name: Fail if environment file doesn't exist
+  ansible.builtin.fail:
+    msg: |
+      Environment file not found at {{ tailscale_env_file }}
+      Run site-setup.yml first, then put the auth key in TS_AUTHKEY.
+  when: not tailscale_env_stat.stat.exists
+
+- name: Check for /dev/net/tun
+  ansible.builtin.stat:
+    path: /dev/net/tun
+  register: tailscale_tun
+
+- name: Fail if the host has no tun device
+  ansible.builtin.fail:
+    msg: |
+      /dev/net/tun is missing on {{ inventory_hostname }}. Tailscale runs in kernel mode
+      and needs it: set `tun_device = true` for this CT in terraform.tfvars and apply
+      (it reboots the CT). docs/tailscale-migration-plan.md, Phase 3.
+  when: not tailscale_tun.stat.exists
+
+# --- Forwarding (subnet router). Docker turns it on as well; don't depend on that ---
+- name: Enable IPv4 forwarding
+  become: true
+  ansible.posix.sysctl:
+    name: net.ipv4.ip_forward
+    value: '1'
+    sysctl_file: /etc/sysctl.d/99-tailscale.conf
+    sysctl_set: true
+    state: present
+    reload: true
+
+# --- Files ---
+- name: Check if tailscale container exists
+  community.docker.docker_container_info:
+    name: tailscale
+  register: tailscale_container
+  ignore_errors: true
+
+- name: Create tailscale service directory
+  become: true
+  ansible.builtin.file:
+    path: "{{ tailscale_service_dir }}"
+    state: directory
+    owner: ansible
+    group: docker
+    mode: '0755'
+
+- name: Create tailscale state directory (node keys)
+  become: true
+  ansible.builtin.file:
+    path: "{{ tailscale_state_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0700'
+
+- name: Copy environment configuration
+  ansible.builtin.copy:
+    src: "{{ tailscale_env_file }}"
+    dest: "{{ tailscale_service_dir }}/.env"
+    owner: ansible
+    group: docker
+    mode: '0640'
+  notify: recreate tailscale
+
+- name: Setup docker compose file for tailscale
+  ansible.builtin.template:
+    src: docker-compose.j2
+    dest: "{{ tailscale_service_dir }}/compose.yml"
+    owner: ansible
+    group: docker
+    mode: '0644'
+  notify: recreate tailscale
+
+# --- Run ---
+- name: Run tailscale container
+  community.docker.docker_compose_v2:
+    project_src: "{{ tailscale_service_dir }}"
+    files:
+      - compose.yml
+    state: present
+    remove_orphans: false
+  when: not tailscale_container.container.State.Running | default(false)
+
+- name: Apply pending recreates before checking the login
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait until tailscale is logged in
+  ansible.builtin.command: docker exec tailscale tailscale status --json
+  register: tailscale_status
+  changed_when: false
+  failed_when: false
+  until: >-
+    tailscale_status.rc == 0 and
+    (tailscale_status.stdout | from_json).BackendState == 'Running'
+  retries: 10
+  delay: 3
+  when: not ansible_check_mode
+
+- name: Fail if tailscale didn't log in
+  ansible.builtin.fail:
+    msg: |
+      tailscale isn't logged in (BackendState:
+      {{ (tailscale_status.stdout | default('{}') | from_json).BackendState | default('unknown') }}).
+      With no saved state it needs a valid, unused auth key in TS_AUTHKEY
+      ({{ tailscale_env_file }}), then a re-run. See `docker logs tailscale`.
+  when:
+    - not ansible_check_mode
+    - tailscale_status.rc != 0 or (tailscale_status.stdout | from_json).BackendState != 'Running'
+
+- name: Show the advertised routes
+  ansible.builtin.debug:
+    msg: >-
+      {{ tailscale_hostname }} is up as {{ (tailscale_status.stdout | from_json).Self.DNSName | default('?') }},
+      advertising {{ tailscale_routes }}. Check the route is approved in the admin console.
+  when: not ansible_check_mode

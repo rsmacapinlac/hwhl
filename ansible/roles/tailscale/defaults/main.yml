@@ -1,0 +1,19 @@
+---
+# Tailscale subnet router (replaces wg-easy for remote access).
+# Plan: docs/tailscale-migration-plan.md. Kernel networking, so the host needs
+# /dev/net/tun (Terraform `tun_device = true`).
+
+tailscale_image: tailscale/tailscale:latest
+tailscale_hostname: "{{ ansible_facts['hostname'] }}"
+# LAN advertised to the tailnet. Family access is limited by the tailnet policy
+# (homelab_config/ansible/files/config/tailscale/policy.hujson), not here.
+tailscale_routes: 10.1.0.0/24
+# Must be in the policy's tagOwners, and the auth key must carry it
+tailscale_tags: tag:subnet-router
+
+tailscale_service_dir: /data/services/tailscale
+# Node identity (machine and node keys): keep, and back up with /data/containers
+tailscale_state_dir: /data/containers/tailscale
+
+# Local, gitignored: holds TS_AUTHKEY (only needed for the first login)
+tailscale_env_file: "{{ playbook_dir }}/../homelab_config/ansible/files/config/tailscale/environment"

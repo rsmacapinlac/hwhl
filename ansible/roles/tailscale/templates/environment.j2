@@ -1,0 +1,7 @@
+# Tailscale environment (the role copies it to /data/services/tailscale/.env)
+#
+# TS_AUTHKEY: from the admin console (Settings -> Keys -> Generate auth key):
+#   reusable: no, ephemeral: no, pre-approved: yes, tags: tag:subnet-router, expiry: 1 day.
+# It's only used for the first login (TS_AUTH_ONCE). Once the node shows in the
+# admin console it's spent, and it can be blanked here.
+TS_AUTHKEY=

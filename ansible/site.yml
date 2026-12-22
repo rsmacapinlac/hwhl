@@ -294,6 +294,11 @@
       tags:
         - cloudflare-ddns
         - edge
+    # Remote access (docs/tailscale-migration-plan.md); wg-easy stays as break-glass
+    - role: tailscale
+      tags:
+        - tailscale
+        - edge
     - role: wg-easy
       tags:
         - wg-easy

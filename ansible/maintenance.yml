@@ -162,6 +162,16 @@
       tags:
         - cloudflare-ddns
         - edge
+    - name: "Update Tailscale"
+      include_tasks:
+        file: roles/tailscale/tasks/update.yml
+        apply:
+          tags:
+            - tailscale
+            - edge
+      tags:
+        - tailscale
+        - edge
     - name: "Update WireGuard Easy"
       include_tasks: roles/wg-easy/tasks/update.yml
       tags:

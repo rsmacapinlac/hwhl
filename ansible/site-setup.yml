@@ -214,6 +214,21 @@
       run_once: true
       when: groups['edge'] is defined and groups['edge'] | length > 0
 
+- name: "Setup Tailscale"
+  hosts: edge
+  connection: local
+  tasks:
+    - name: "Run Tailscale setup if group exists"
+      include_tasks:
+        file: roles/tailscale/tasks/setup.yml
+        apply:
+          tags:
+            - tailscale
+      run_once: true
+      when: groups['edge'] is defined and groups['edge'] | length > 0
+      tags:
+        - tailscale
+
 - name: "Setup WireGuard Easy"
   hosts: edge
   connection: local

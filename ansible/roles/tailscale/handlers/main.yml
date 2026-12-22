@@ -1,0 +1,10 @@
+---
+# Env changes only take effect on recreate (state: restarted keeps the old env)
+- name: recreate tailscale
+  community.docker.docker_compose_v2:
+    project_src: "{{ tailscale_service_dir }}"
+    files:
+      - compose.yml
+    state: present
+    recreate: always
+    remove_orphans: false
