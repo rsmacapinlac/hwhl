@@ -34,14 +34,17 @@ In the steps below, "Matrix" means Matty's Bot Mode chat when Matty is doing it.
 - **Change only the WireGuard virtual server** (`51820/udp` to `10.1.0.10`), and only its status (on or off). Don't add,
   edit or delete any other rule. Don't change any other router setting. If anything looks different from this SOP,
   stop and tell Ritchie.
-- **The router login** is the router item in Bitwarden/Vaultwarden. It never goes in Matrix, the repo, `homelab_config/`
-  or the log.
+- **The router login** is the `TP-Link router` item in **Hermes's own vault** (origin `http://10.1.0.1`), so it works
+  from Matrix. Fill it with `browser_vault fill`: never read, print or copy the password, and don't use `bw`. Bitwarden
+  can't be unlocked from Matrix (Hermes asks for the master password only in a masked prompt in the terminal or the
+  app), so it isn't used here. Never ask for a password in Matrix. The login never goes in Matrix, the repo, `homelab_config/` or the log. Bitwarden keeps the master copy: when the router
+  password changes, Ritchie updates both (`hermes vault add`, then `hermes vault rm` the old handle).
 - **It always closes again.** When you open the forward, schedule a check-in to close it after **4 hours**. Ritchie can
   extend that in Matrix. A forgotten open port is the main risk.
 
 ## Opening the forward
 
-1. Log in at `http://10.1.0.1` with the username and password from Bitwarden.
+1. Open `http://10.1.0.1` and log in with the `TP-Link router` login from Hermes's vault (`browser_vault fill`).
 2. Go to the **Advanced** tab.
 3. Open **NAT Forwarding**, then **Virtual Servers**.
 4. Enable the **WireGuard** service by clicking its **Status** icon.
@@ -57,7 +60,7 @@ Ritchie then turns WireGuard on on the phone and does what's needed.
 
 Close it when Ritchie asks, or when the check-in fires and he hasn't extended it.
 
-1. Log in at `http://10.1.0.1` with the username and password from Bitwarden.
+1. Open `http://10.1.0.1` and log in with the `TP-Link router` login from Hermes's vault (`browser_vault fill`).
 2. Go to the **Advanced** tab.
 3. Open **NAT Forwarding**, then **Virtual Servers**.
 4. Disable the **WireGuard** service by clicking its **Status** icon.
