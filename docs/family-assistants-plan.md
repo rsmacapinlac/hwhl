@@ -196,7 +196,7 @@ Done:
   assistant also has a writable clone at `~/workspace/macapinlac-assistant-skills` with its own
   write deploy key, and pushes changes there; they reach all assistants on the next role run.
   Ritchie accepted that one compromised assistant can change skills the others run.
-- `rsmacapinlac/norabot` (private): Nora's identity, user context, memory, bootstrap, and
+- `rsmacapinlac/norabot` (private; **renamed `rsmacapinlac/beatricebot` 2026-12-22**, cloned at `~/workspace/beatricebot`, inventory `bot_repo: beatricebot`): Nora's identity, user context, memory, bootstrap, and
   `skills/bluebubbles` (Ritchie's iMessage via the Mac mini's BlueBubbles, read-only helper,
   sends only with approval). Nora pushes with a write deploy key; the role only fast-forwards a
   clean clone.
