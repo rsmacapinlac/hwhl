@@ -7,8 +7,8 @@
 # `hermes update` run from a shell as that account, never through the bot (its terminal tool
 # stops after 180 s and leaves the update half-done, as on 2026-12-09). Keep this in step
 # with the VM afterwards.
-hermes_family_version: v1.0.0
-hermes_family_commit: 2e0157dd930767521e3f9ed1a7f61a7b59a0576d
+hermes_family_version: v1.0.8
+hermes_family_commit: a6a705983d77be85fa50121eb5f7768f4f6c321d
 
 # Terminal commands no assistant may run, even when approved (Hermes approvals.deny:
 # case-insensitive fnmatch globs). Applied to every profile of each assistant's install.
@@ -41,15 +41,19 @@ hermes_family_github_owner: rsmacapinlac
 #   skill_tiers:   shared skill tiers it may load, e.g. [core] or [core, adult]
 #   skill_env:     non-secret values skills need, written to ~/.hermes/.env (e.g. SEARXNG_URL)
 #   skill_secrets: secret keys copied from the assistant's secrets file into ~/.hermes/.env
-#   lan_allow:     [{addr, port}] LAN services only this account may reach (nftables skuid)
 #   npm_packages:  ['name@version'] npm packages installed for this account in ~/.local
 #                  (npm install -g --prefix ~/.local; skills ADR 0005), e.g. @actual-app/api@26.12.0
 #   skill_config:  {key: value} Hermes skill settings (skills.config.<key>, skills ADR 0001),
 #                  e.g. actual_budget.context_file
-#   webapp:        {port, username} gateway web app for Conduit, LAN only (password hash via
-#                  bin/hermes-family-webapp-password.py <name>)
-#   api_server:    {port} Hermes API server for the Hermes iOS app's manual setup, LAN only;
-#                  needs API_SERVER_KEY (random) in the assistant's secrets file
+#   webapp:        {port, username, host, public_url, trusted_proxies} gateway web app (browser,
+#                  Desktop, iOS app), password hash via bin/hermes-family-webapp-password.py <name>;
+#                  open its port in hermes_family_firewall_inbound. public_url (default
+#                  http://<host>:<port>) is the name behind Traefik; trusted_proxies lists the
+#                  proxy's exact source IPs (Hermes rejects wildcards). host (default: the
+#                  host's LAN address) is 127.0.0.1 when only a local proxy should reach it
+#   api_server:    {port} Hermes API server (OpenAI-compatible); needs API_SERVER_KEY (random)
+#                  in the assistant's secrets file. Without it the role removes API_SERVER_*
+#                  from ~/.hermes/.env. The official iOS app doesn't use it
 #   conduit_push:  commit SHA of kaishi00/hermes-conduit-notifier to install (push plugin)
 #   bitwarden:     {server} Vaultwarden URL for Hermes' native Bitwarden backend; signs in with
 #                  BW_CLIENTID/BW_CLIENTSECRET (the assistant's own account API key) from its secrets
@@ -59,8 +63,6 @@ hermes_family_github_owner: rsmacapinlac
 #   workspace_repos: [{name, push}] more repos of hermes_family_github_owner, each with its own
 #                  deploy key (write if push) and ~/.ssh/config alias github.com-<name>; cloned
 #                  once to ~/workspace/<name>, then fast-forwarded only when clean
-#   lan_open:      true to let this account reach the whole LAN (it bypasses the egress
-#                  firewall: use it only for a homelab control machine)
 #   homelab_control: true to install hwhl control-machine tooling for the account: Ansible and
 #                  Terraform under ~/.local/share/hwhl-control with strict-SSH wrappers in
 #                  ~/.local/bin, and a Proxmox root key (authorized by hand; see the plan doc)
@@ -71,11 +73,8 @@ hermes_family_assistants: []
 # --- LiteLLM fallback (docs/family-assistants-plan.md) ---
 # When set, every assistant whose secrets file has LITELLM_API_KEY (its own LiteLLM virtual key,
 # with its own budget) falls back to this model through the proxy when its main model fails
-# (rate limits, outages). The firewall lets every account reach the proxy's address and port.
+# (rate limits, outages).
 hermes_family_litellm_url: ""             # e.g. http://litellm.family.macapinlac.network:4000/v1
-# The firewall needs the proxy's IP when the URL uses a name. Use LiteLLM's own port, not
-# Traefik's 443: that would open every service on the host's Traefik to the assistants.
-hermes_family_litellm_addr: "{{ hermes_family_litellm_url | urlsplit('hostname') }}"
 hermes_family_litellm_fallback_model: kimi-k2.5
 
 # --- hwhl control-machine tooling (assistants with homelab_control) ---
@@ -125,25 +124,11 @@ hermes_family_bw_sha256: 242d77fa741230cbc2f4972eecfc709c73e431cb46adfbd6dade1f3
 hermes_family_ntp_pools:
   - 2.debian.pool.ntp.org
 
-# --- Egress firewall (nftables) ---
-# Agents act on prompts that can carry prompt injection, so the VM may reach
-# the internet but not the rest of the LAN, except these.
-hermes_family_lan_cidrs:
-  - 10.0.0.0/8
-  - 172.16.0.0/12
-  - 192.168.0.0/16
-hermes_family_dns_servers: [10.1.0.2, 10.1.0.3, 10.1.0.4]
-# host:port pairs on the LAN the agents may use
-hermes_family_lan_allow:
-  - { addr: 10.1.0.36, port: 8888 }   # SearXNG on ritchie
-# Host/account-specific exceptions independent of the synced assistant inventory.
-# No account-wide LAN access: explicit account/IP/port exceptions only.
-# Actual shares 10.1.0.42:443 with other HTTPS virtual hosts (not hostname isolation).
-hermes_family_account_lan_allow:
-  assistants.int.macapinlac.network:
-    - { account: cheryl, addr: 10.1.0.234, port: 1234 }
-    - { account: cheryl, addr: 10.1.0.42, port: 443 }
-# Who may SSH in (control machines on the LAN)
-hermes_family_ssh_from: 10.1.0.0/24
-# Who may reach assistants' web apps (Conduit); LAN only, plain HTTP
-hermes_family_webapp_from: 10.1.0.0/24
+# --- Firewall (UFW, inbound only) ---
+# Assistants may reach any internal address (Ritchie, 2026-12-22;
+# docs/assistants-vm-traefik-plan.md), so outbound isn't filtered. Inbound is
+# deny-by-default, plus these rules (TCP unless proto is given). Set the full
+# list per host in the inventory; the role fails if UFW holds a rule that isn't
+# listed, rather than deleting it.
+hermes_family_firewall_inbound:
+  - { port: 22, from: 10.1.0.0/24, comment: "SSH from control machines" }

@@ -34,7 +34,7 @@ rate limits, and LiteLLM spend caps do not apply to subscription OAuth.
 | Memory | 12 GB, balloon minimum 4 GB | pve1 already has 26 GB allocated to CTs and hosts **edge and dns0**; the host must be able to reclaim memory |
 | Disk | 100 GB on `local-mx500` (183 GB free) | One Hermes install plus a browser per account |
 | VMID / IP | 308 / 10.1.0.43 (proposed; the IP did not answer ping 2026-12-04, so check the router's DHCP range) | Next free values |
-| Firewall | **nftables inside the VM** (managed by Ansible). Outbound: internet, DNS, SearXNG; `chat.macapinlac.network` is reached through Cloudflare. **Deny** the rest of 10.1.0.0/24 (Proxmox, SSH, admin UIs). Inbound: SSH only. The datacenter-level Proxmox firewall is off, and turning it on would change every node's policies. | Agents act on prompts that can carry prompt injection |
+| Firewall | **Superseded 2026-12-22:** UFW, inbound only (SSH, 80, 443 from 10.1.0.0/24), outbound open to the LAN and internet for every account; see `docs/assistants-vm-traefik-plan.md`. Original design: **nftables inside the VM** (managed by Ansible). Outbound: internet, DNS, SearXNG; `chat.macapinlac.network` is reached through Cloudflare. **Deny** the rest of 10.1.0.0/24 (Proxmox, SSH, admin UIs). Inbound: SSH only. The datacenter-level Proxmox firewall is off, and turning it on would change every node's policies. | Agents act on prompts that can carry prompt injection |
 
 ## Tool scope per assistant (`platform_toolsets.matrix`)
 
@@ -123,7 +123,7 @@ account with a registration token, then DMs their assistant.
   Nextcloud account of Gertie's own; Cheryl shares the folders Gertie may use.
 - Deployed 2026-12-06: account `cheryl`, bot `@cheryl-assistant` (display name Gertie), toolsets
   `web, terminal, file, browser, vision, todo, skills, cronjob`, ChatGPT login done, web app on
-  `http://10.1.0.43:9120`, Nextcloud account `gertie` (household group, app password in
+  `https://cheryl.assistants.macapinlac.network` (was `http://10.1.0.43:9120` until 2026-12-22), Nextcloud account `gertie` (household group, app password in
   `cheryl.env`). Cheryl's Matrix account `@cheryl` was created with `register_new_matrix_user` and a
   temporary password she changes on first sign-in.
 - The first run on a fresh account found a role bug: `hermes config get` exits 1 for unset keys
@@ -205,7 +205,7 @@ Done:
   to skills.
 - Nextcloud: account `nora` (display name "Nora (assistant)") with an app password in Nora's
   secrets. **Ritchie shares the folders Nora should use with `nora`.**
-- Firewall: per-account `lan_allow` (nftables `meta skuid`). Only Nora's account reaches
+- Firewall (superseded 2026-12-22: UFW inbound only, no per-account egress rules): per-account `lan_allow` (nftables `meta skuid`). Only Nora's account reaches
   BlueBubbles (10.1.0.231:1234).
 - Vikunja: shared `core/vikunja` skill (migrated from `gwenbot`'s `todo`, renamed to avoid Hermes'
   built-in `todo` tool). Nora uses a scoped API token on **Ritchie's own account** (his choice):
@@ -220,6 +220,7 @@ Done:
   `--services` option and requests Gmail, Calendar, Drive, Docs, Sheets and Contacts; narrow it on
   Google's consent screen if offered. Nora's sign-in granted all of them, and her rules limit her
   to Gmail and Calendar. On demand only; sends and event changes only on approval.
+- Web app URLs since 2026-12-22: `https://ritchie.assistants.macapinlac.network` (Beatrice) and `https://cheryl.assistants.macapinlac.network` (Gertie), through Traefik on the VM (Docker, host network, no Docker socket; routes in `homelab_config/hosts/assistants/traefik/assistants.yml`). The web apps listen on `127.0.0.1` only; role options `webapp.host`, `public_url`, `trusted_proxies`. LAN and Tailscale only.
 - Conduit (iPhone): Hermes' gateway **web app** (`webapp.enabled`, not the old `hermes
   dashboard`) on `http://10.1.0.43:9119`, LAN only (input firewall `hermes_family_webapp_from`).
   Plain HTTP like Gwen's, so browser features that need HTTPS (microphone, clipboard,
@@ -232,7 +233,7 @@ Done:
 - Conduit removed (2026-12-10, Ritchie's choice): `conduit_push` dropped from Beatrice's and
   Gertie's inventory entries and the plugin uninstalled (`hermes plugins remove conduit_push`)
   from both accounts. The role only installs it when `conduit_push` is set; it never removes it.
-- Hermes iOS app (TestFlight, 2026-12-09): its manual setup asks for the **API server** (port
+- Hermes iOS app (superseded 2026-12-22: the API server is removed; the official app uses the web app URL above): its manual setup asks for the **API server** (port
   8642, Bearer `API_SERVER_KEY`), not the web app. Role option `api_server: {port}` binds it to the
   VM's LAN address with a LAN-only input rule; the random key is `API_SERVER_KEY` in the
   assistant's secrets file. Enabled for Beatrice (`ritchie`, 8642). Hermes warns that it is
@@ -244,7 +245,7 @@ Done:
   the LAN as well.
 - Backups: VM 308 is in the cluster's nightly vzdump job (00:30, snapshot, `ProxmoxBackups`,
   **keep-last 1** for every guest). First manual backup 2026-12-04 (2.6 GB).
-- hwhl control machine (2026-12-06): Hermes profile `hwhl` (Matty, bot ID `@hwhl`) on the `ritchie` account,
+- hwhl control machine (**retired 2026-12-22**: Matty's `hwhl` profile moved back to ishigo, the Mac mini, and the VM is no longer a control machine; see `docs/assistants-vm-traefik-plan.md` Phase 1). Original, 2026-12-06: Hermes profile `hwhl` (Matty, bot ID `@hwhl`) on the `ritchie` account,
   alongside Nora. It replaced Matt on the Mac mini, retired the same day (profile, checkout,
   tooling and keys removed there; its Proxmox key revoked; archive
   `~/hermes-hwhl-matt-retired-20261206.tar.gz` on the mini). Ritchie chose the same account as Nora and accepted

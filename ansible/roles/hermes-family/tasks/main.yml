@@ -10,7 +10,7 @@
       - libatomic1   # Hermes' managed Node.js links it
       - build-essential  # python-olm (Matrix E2EE) builds from source
       - cmake
-      - nftables
+      - ufw
       - nodejs   # skill scripts (macapinlac-assistant-skills ADR 0003)
     state: present
     update_cache: true
@@ -103,7 +103,6 @@
         path: "/root/bw-oss-linux-{{ hermes_family_bw_version }}.zip"
         state: absent
 
-# Accounts first: the firewall matches per-account rules by user name
 - name: Create assistant accounts
   become: true
   ansible.builtin.user:
@@ -115,27 +114,102 @@
   loop_control:
     label: "{{ item.name }}"
 
-# --- Egress firewall ---
-- name: Write nftables ruleset
+# --- Firewall: UFW, inbound only (hermes_family_firewall_inbound) ---
+# Outbound is open: assistants may reach any internal address (2026-12-22).
+# Order matters: stopping nftables.service runs `nft flush ruleset`, which would
+# also wipe UFW's tables. So the old nftables firewall is retired first and UFW
+# enabled right after (a gap of about a second the first time).
+- name: Allow the listed inbound ports
   become: true
-  ansible.builtin.template:
-    src: nftables.conf.j2
+  community.general.ufw:
+    rule: allow
+    direction: in
+    port: "{{ item.port | string }}"
+    proto: "{{ item.proto | default('tcp') }}"
+    from_ip: "{{ item.from }}"
+    comment: "{{ item.comment | default(omit) }}"
+  loop: "{{ hermes_family_firewall_inbound }}"
+  loop_control:
+    label: "{{ item.port }}/{{ item.proto | default('tcp') }} from {{ item.from }}"
+  tags: [firewall]
+
+- name: Deny inbound and routed, allow outbound by default
+  become: true
+  community.general.ufw:
+    default: "{{ item.policy }}"
+    direction: "{{ item.direction }}"
+  loop:
+    - { direction: incoming, policy: deny }
+    - { direction: outgoing, policy: allow }
+    - { direction: routed, policy: deny }
+  tags: [firewall]
+
+# The old egress firewall (nftables, replaced 2026-12-22). Empty the config
+# first, so a later start or reload of the service loads nothing.
+- name: Leave /etc/nftables.conf empty
+  become: true
+  ansible.builtin.copy:
     dest: /etc/nftables.conf
     owner: root
     group: root
     mode: '0644'
-    validate: nft -c -f %s
-  notify: reload nftables
+    content: |
+      #!/usr/sbin/nft -f
+      # Managed by Ansible (roles/hermes-family): intentionally empty. UFW is the
+      # firewall on this host (hermes_family_firewall_inbound). Don't start
+      # nftables.service: stopping it runs `nft flush ruleset`, wiping UFW's rules.
+  tags: [firewall]
 
-- name: Enable nftables
+- name: Check the nftables service
+  become: true
+  ansible.builtin.command: systemctl is-enabled nftables
+  register: _nft_service
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  tags: [firewall]
+
+- name: Stop and disable the nftables service (flushes the old rules)
   become: true
   ansible.builtin.systemd:
     name: nftables
-    enabled: true
-    state: started
+    state: stopped
+    enabled: false
+  when: _nft_service.stdout | trim == 'enabled'
+  tags: [firewall]
 
-- name: Apply the ruleset now
-  ansible.builtin.meta: flush_handlers
+- name: Enable UFW
+  become: true
+  community.general.ufw:
+    state: enabled
+  tags: [firewall]
+
+# The list is the whole truth: a rule added by hand fails the run instead of
+# being deleted silently. Remove it with `ufw delete`, or add it to the list.
+- name: Read UFW's rules
+  become: true
+  ansible.builtin.command: ufw show added
+  register: _ufw_added
+  changed_when: false
+  check_mode: false
+  tags: [firewall]
+
+- name: UFW holds only the listed rules
+  ansible.builtin.assert:
+    that: _ufw_unlisted | length == 0
+    fail_msg: "UFW rules not in hermes_family_firewall_inbound: {{ _ufw_unlisted }}"
+    quiet: true
+  vars:
+    _ufw_listed: >-
+      {{ hermes_family_firewall_inbound | map(attribute='from')
+         | zip(hermes_family_firewall_inbound | map(attribute='port') | map('string'))
+         | map('join', ' port ') | list }}
+    _ufw_unlisted: >-
+      {{ _ufw_added.stdout_lines | select('match', '^ufw ')
+         | map('regex_replace', '^ufw allow from (\S+) to any port (\S+).*$', '\1 port \2')
+         | reject('in', _ufw_listed) | list }}
+  when: not ansible_check_mode
+  tags: [firewall]
 
 # --- GitHub access (shared skills and bot repos over SSH) ---
 # Host keys come from GitHub's authenticated API, not trust-on-first-use

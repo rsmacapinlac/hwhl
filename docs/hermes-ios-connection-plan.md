@@ -1,5 +1,7 @@
 # Hermes native iOS connection: reset and implementation plan
 
+> **Superseded 2026-12-22** by `docs/assistants-vm-traefik-plan.md`. This plan was about the third-party app and the API server (8642), which is gone. The official Hermes Agent iOS app connects to each assistant's web app at `https://<person>.assistants.macapinlac.network` (self-hosted server, web app username and password) through the `hermes-mobile-app-connector` plugin.
+
 Status: **Planning only. API rollout reverted; ordinary new-chat schema incompatibility reproduced; existing Bot Chats reported working before rollback.**
 
 ## Goal and authority

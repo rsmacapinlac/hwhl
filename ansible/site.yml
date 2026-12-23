@@ -535,6 +535,15 @@
       tags:
         - actualbudget
 
+# Traefik in front of the assistants' native web apps (host network, no Docker socket):
+# <person>.assistants.macapinlac.network, docs/assistants-vm-traefik-plan.md
+- hosts: "hermes_family"
+  remote_user: ansible
+  roles:
+    - role: traefik
+      tags:
+        - traefik
+
 # Family AI assistants (Hermes on Matrix), docs/family-assistants-plan.md
 - hosts: "hermes_family"
   remote_user: ansible

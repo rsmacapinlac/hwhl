@@ -1,10 +1,4 @@
 ---
-- name: reload nftables
-  become: true
-  ansible.builtin.systemd:
-    name: nftables
-    state: reloaded
-
 - name: reload chrony sources
   become: true
   ansible.builtin.command: chronyc reload sources
@@ -16,10 +10,18 @@
     name: chrony
     state: restarted
 
+# Only the assistants whose settings changed (_hermes_restart, set at the end of
+# tasks/assistant.yml). Since v1.0.8 `gateway restart` refuses while an agent is mid-task
+# unless given -y; it is left out on purpose and the restart is retried for ~5 minutes
+# so nobody's conversation is cut off.
 - name: restart hermes gateways
   become: true
   ansible.builtin.shell: |
     runuser -l {{ item.name }} -c 'export XDG_RUNTIME_DIR=/run/user/$(id -u); {{ "/home/" ~ item.name ~ "/.local/bin/hermes" }} gateway restart'
-  loop: "{{ hermes_family_assistants }}"
+  loop: "{{ hermes_family_assistants | selectattr('name', 'in', _hermes_restart | default([])) | list }}"
   loop_control:
     label: "{{ item.name }}"
+  register: _gw_restart
+  until: _gw_restart.rc == 0
+  retries: 10
+  delay: 30

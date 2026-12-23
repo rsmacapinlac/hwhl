@@ -1,0 +1,31 @@
+# Managed by Ansible (roles/traefik). Written when traefik_docker_provider is
+# false: the dashboard router and the wildcard certificate request that the
+# container's Docker labels carry on other hosts.
+http:
+  middlewares:
+    traefik-auth:
+      basicAuth:
+        users:
+          - "{{ traefik_admin | replace('$$', '$') }}"
+  routers:
+    traefik-secure:
+      entryPoints:
+        - https
+      rule: "Host(`traefik.{{ ansible_facts['hostname'] }}.{{ homelab_domain }}`)"
+      middlewares:
+        - traefik-auth
+      service: api@internal
+      tls:
+        certResolver: cloudflare
+        domains:
+          - main: "{{ ansible_facts['hostname'] }}.{{ homelab_domain }}"
+            sans:
+              - "*.{{ ansible_facts['hostname'] }}.{{ homelab_domain }}"
+          - main: "local.{{ homelab_domain }}"
+            sans:
+              - "*.local.{{ homelab_domain }}"
+{% for domain in homelab_domains[1:] %}
+          - main: "{{ domain }}"
+            sans:
+              - "*.{{ domain }}"
+{% endfor %}

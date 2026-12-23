@@ -292,13 +292,18 @@
       {{ {} if assistant.bitwarden is not defined else {
            'vault.bitwarden.enabled': 'true',
            'vault.bitwarden.binary_path': '/usr/local/bin/bw' } }}
-    # Gateway web app (Conduit / browser), bound to this host's LAN address only
+    # Gateway web app (browser, Desktop, iOS app), bound to webapp.host (default: this
+    # host's LAN address; 127.0.0.1 when only Traefik on this host should reach it).
+    # public_url is the name people use (Traefik); trusted_proxies lets Hermes believe
+    # the proxy's X-Forwarded-* headers. Hermes accepts the bound address or public_url.
     _webapp_settings: >-
-      {{ {} if (assistant.webapp is not defined or not _webapp_ready) else {
+      {{ {} if (assistant.webapp is not defined or not _webapp_ready) else ({
            'webapp.enabled': 'true',
-           'webapp.host': ansible_host,
+           'webapp.host': assistant.webapp.host | default(ansible_host),
            'webapp.port': assistant.webapp.port | string,
-           'webapp.public_url': 'http://' ~ ansible_host ~ ':' ~ (assistant.webapp.port | string) } }}
+           'webapp.public_url': assistant.webapp.public_url | default('http://' ~ ansible_host ~ ':' ~ (assistant.webapp.port | string)) }
+         | combine({} if assistant.webapp.trusted_proxies is not defined else {
+           'dashboard.trusted_proxies': '[' ~ (assistant.webapp.trusted_proxies | join(', ')) ~ ']' })) }}
     _settings:
       model.provider: "{{ assistant.model_provider | default('openai-codex') }}"
       model.default: "{{ assistant.model | default('gpt-6.1-sol') }}"
@@ -330,6 +335,7 @@
     label: "{{ item.item.key }}"
   # config get prints lists as YAML lines and scalars as-is; compare parsed
   when: (item.stdout | from_yaml) != (item.item.value | from_yaml)
+  register: _hr_1   # gateway restart bookkeeping (see the end of this file)
   notify: restart hermes gateways
 
 # Extra profiles on the same install (e.g. Matty's self-maintained hwhl profile) can run
@@ -363,6 +369,7 @@
   loop_control:
     label: "{{ item.item.path | basename }}"
   when: (item.stdout | from_yaml) != hermes_family_approvals_deny
+  register: _hr_2   # gateway restart bookkeeping (see the end of this file)
   notify: restart hermes gateways
 
 # --- Matrix credentials and policy (.env) ---
@@ -414,6 +421,20 @@
     _litellm_env: "{{ {'LITELLM_API_KEY': _s.LITELLM_API_KEY} if _litellm_ready else {} }}"
     # Skill secrets named in skill_secrets, copied from the secrets file when present
     _skill_secrets: "{{ dict(_s | dict2items | selectattr('key', 'in', assistant.skill_secrets | default([])) | map(attribute='key') | zip(_s | dict2items | selectattr('key', 'in', assistant.skill_secrets | default([])) | map(attribute='value'))) }}"
+  register: _hr_3   # gateway restart bookkeeping (see the end of this file)
+  notify: restart hermes gateways
+
+# Without api_server the API server is off: drop its settings so the gateway stops listening
+- name: "{{ assistant.name }} | remove API server settings from .env"
+  become: true
+  ansible.builtin.lineinfile:
+    path: "{{ _home }}/.hermes/.env"
+    regexp: "^API_SERVER_"
+    state: absent
+  diff: false     # the diff would print the whole .env, secrets included
+  no_log: true
+  when: assistant.api_server is not defined
+  register: _hr_4   # gateway restart bookkeeping (see the end of this file)
   notify: restart hermes gateways
 
 - name: "{{ assistant.name }} | remove the generated recovery key once it is stored"
@@ -444,6 +465,7 @@
   when:
     - assistant.bot_repo is not defined
     - _soul_stat.stat.exists
+  register: _hr_5   # gateway restart bookkeeping (see the end of this file)
   notify: restart hermes gateways
 
 # ADR 0007: the bootstrap template lives in the bot repo
@@ -457,6 +479,7 @@
     group: "{{ assistant.name }}"
     mode: '0600'
   when: assistant.bot_repo is defined
+  register: _hr_6   # gateway restart bookkeeping (see the end of this file)
   notify: restart hermes gateways
 
 - name: "{{ assistant.name }} | read the Matrix display name"
@@ -533,6 +556,7 @@
         - (_bw_status.stdout | default('{}') | from_json).status | default('unauthenticated') == 'unauthenticated'
         - "'BW_CLIENTID' in _bw_s and 'BW_CLIENTSECRET' in _bw_s"
       no_log: true
+      register: _hr_7   # gateway restart bookkeeping (see the end of this file)
       notify: restart hermes gateways
 
     - name: "{{ assistant.name }} | Bitwarden sign-in pending"
@@ -558,6 +582,7 @@
       ansible.builtin.shell: |
         runuser -l {{ assistant.name }} -c '{{ _hermes }} plugins install https://github.com/kaishi00/hermes-conduit-notifier.git --ref {{ assistant.conduit_push }} --yes-deps --enable'
       when: "'absent' in _conduit_plugin.stdout"
+      register: _hr_8   # gateway restart bookkeeping (see the end of this file)
       notify: restart hermes gateways
 
 # --- Gateway service (systemd user unit) ---
@@ -572,3 +597,10 @@
   ansible.builtin.shell: |
     runuser -l {{ assistant.name }} -c 'export XDG_RUNTIME_DIR=/run/user/$(id -u); {{ _hermes }} gateway install'
   when: not _unit.stat.exists
+
+# Restart only this assistant's gateway, and only when one of its tasks above changed
+# something; the handler reads this list
+- name: "{{ assistant.name }} | queue a gateway restart"
+  ansible.builtin.set_fact:
+    _hermes_restart: "{{ (_hermes_restart | default([])) + [assistant.name] }}"
+  when: "([_hr_1 | default({}), _hr_2 | default({}), _hr_3 | default({}), _hr_4 | default({}), _hr_5 | default({}), _hr_6 | default({}), _hr_7 | default({}), _hr_8 | default({})] | select('changed') | list | length) > 0"

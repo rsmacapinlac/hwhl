@@ -5,20 +5,27 @@ services:
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
+{% if traefik_network_mode == 'host' %}
+    network_mode: host
+{% else %}
     networks:
       - proxy
     ports:
       - 80:80
       - 443:443
+{% endif %}
     environment:
       - CF_API_EMAIL={{ cloudflare_api_email }}
       - CF_DNS_API_TOKEN={{ cloudflare_api_key }}
     volumes:
       - /etc/localtime:/etc/localtime:ro
+{% if traefik_docker_provider %}
       - /var/run/docker.sock:/var/run/docker.sock:ro
+{% endif %}
       - /data/containers/traefik/traefik.yml:/traefik.yml:ro
       - /data/containers/traefik/acme.json:/acme.json
       - /data/containers/traefik/config.d:/config.d:ro
+{% if traefik_docker_provider %}
     labels:
       - "traefik.enable=true"
       - "traefik.http.routers.traefik.entrypoints=http"
@@ -41,6 +48,9 @@ services:
       - "traefik.http.routers.traefik-secure.tls.domains[{{ loop.index + 1 }}].sans=*.{{ domain }}"
 {% endfor %}
       - "traefik.http.routers.traefik-secure.service=api@internal"
+{% endif %}
+{% if traefik_network_mode != 'host' %}
 networks:
   proxy:
     external: true
+{% endif %}

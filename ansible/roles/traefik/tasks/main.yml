@@ -32,6 +32,17 @@
     group: docker
   notify: restart traefik
 
+- name: Traefik dashboard router and certificate request (no Docker provider)
+  become: true
+  template:
+    src: traefik-self.yml.j2
+    dest: /data/containers/traefik/config.d/traefik-self.yml
+    owner: ansible
+    group: docker
+    mode: '0640'
+  when: not traefik_docker_provider
+  notify: restart traefik
+
 - name: Traefik cert file
   become: true
   ansible.builtin.file:

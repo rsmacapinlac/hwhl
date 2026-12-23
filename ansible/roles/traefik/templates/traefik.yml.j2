@@ -14,9 +14,11 @@ entryPoints:
 serversTransport:
   insecureSkipVerify: true
 providers:
+{% if traefik_docker_provider %}
   docker:
     endpoint: "unix:///var/run/docker.sock"
     exposedByDefault: false
+{% endif %}
   file:
     directory: /config.d
     watch: true

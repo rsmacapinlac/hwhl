@@ -31,9 +31,9 @@ phone (cellular) ──Tailscale──► edge (10.1.0.10, subnet router, SNAT) 
 - **Access:**
   - Ritchie gets all of `10.1.0.0/24`.
   - Family get `tcp:80,443` on `10.1.0.0/24` plus DNS on the Pi-holes.
-  - Cheryl also gets `10.1.0.43:9120` (Gertie's web app, plain HTTP).
+  - Cheryl also got `10.1.0.43:9120` (Gertie's web app, plain HTTP) until 2026-12-22. The assistants are now behind Traefik on 443 (`<person>.assistants.macapinlac.network`), which the family grant covers; their own logins keep people apart.
 - **No inbound port.** Tailscale uses NAT traversal and falls back to its DERP relays. Forwarding `41641/udp` is not planned. Revisit only if Phase 5 shows relayed connections and streaming suffers.
-- **Out of scope (parked 2026-12-20):** routing the Hermes web apps through Traefik (for example `gertie.assistants.macapinlac.network`). It waits for the planned changes on the assistants VM. A second subnet router for failover is optional (Phase 10).
+- **Done elsewhere (2026-12-22):** routing the Hermes web apps through Traefik, in `docs/assistants-vm-traefik-plan.md`. A second subnet router for failover is optional (Phase 10).
 
 ## 1. How to run this process
 
@@ -133,15 +133,14 @@ Record each step in the progress log (§12) with the date and anything unexpecte
        // Family: Traefik-served services
        { "src": ["group:family"], "dst": ["homelan"], "ip": ["tcp:80", "tcp:443"] },
        // Family: DNS on the Pi-holes (needed for split DNS)
-       { "src": ["group:family"], "dst": ["pihole0", "pihole1", "pihole2"], "ip": ["tcp:53", "udp:53"] },
-       // Per person: their own assistant's web app (plain HTTP)
-       { "src": ["cheryl@macapinlac.com"], "dst": ["assistants"], "ip": ["tcp:9120"] }
+       { "src": ["group:family"], "dst": ["pihole0", "pihole1", "pihole2"], "ip": ["tcp:53", "udp:53"] }
+       // The assistants' web apps are on 443 through Traefik since 2026-12-22 (no per-person grant)
      ],
      "tests": [
        {
          "src": "cheryl@macapinlac.com",
-         "accept": ["10.1.0.36:443", "10.1.0.42:443", "10.1.0.43:9120", "10.1.0.2:53"],
-         "deny":   ["10.1.0.43:9119", "10.1.0.43:8642", "10.1.0.140:8006", "10.1.0.36:22"]
+         "accept": ["10.1.0.36:443", "10.1.0.42:443", "10.1.0.43:443", "10.1.0.2:53"],
+         "deny":   ["10.1.0.43:9120", "10.1.0.43:9119", "10.1.0.140:8006", "10.1.0.36:22"]
        },
        {
          "src": "mackenzee@macapinlac.com",

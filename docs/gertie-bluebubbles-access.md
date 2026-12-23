@@ -1,5 +1,7 @@
 # Gertie / Cheryl: BlueBubbles network access
 
+> **Superseded 2026-12-22.** The assistants VM no longer filters outbound traffic: every account may reach any internal address, and UFW filters inbound only ([assistants-vm-traefik-plan.md](assistants-vm-traefik-plan.md), Phase 2). The exception, playbook and verify script described below were removed. Kept as a record.
+
 ## Approved scope and implementation
 
 On `assistants.int.macapinlac.network` (10.1.0.43), allow only the existing Linux

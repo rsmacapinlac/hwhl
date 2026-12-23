@@ -1,0 +1,11 @@
+---
+# How Traefik's container is networked. "proxy" (default): on the external
+# `proxy` Docker network with 80/443 published. "host": host networking, for a
+# host whose services run outside Docker (the assistants VM).
+traefik_network_mode: proxy
+
+# Read routes from Docker labels through the Docker socket. When false the
+# socket isn't mounted (it's root on the host), routes come only from config.d,
+# and the dashboard router and wildcard certificate request are written to
+# config.d/traefik-self.yml instead of the container's labels.
+traefik_docker_provider: true
