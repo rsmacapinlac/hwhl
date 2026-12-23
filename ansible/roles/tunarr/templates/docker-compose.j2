@@ -19,7 +19,7 @@ services:
 {% endif %}
     volumes:
       - /data/containers/tunarr:/config/tunarr
-{% for item in tunarr_volumes %}
+{% for item in tunarr_volumes + tunarr_extra_volumes %}
       - {{ item.host_folder }}:{{ item.container }}:ro
 {% endfor %}
     ports:

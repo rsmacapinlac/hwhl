@@ -15,6 +15,10 @@ tunarr_log_level: info
 # files directly instead of streaming them through Jellyfin. Read-only.
 tunarr_volumes: "{{ jellyfin_volumes | default([]) }}"
 
+# Tunarr-only folders (filler, bumpers), mounted read-only alongside the media
+# above. Same shape as tunarr_volumes: name, host_folder, container.
+tunarr_extra_volumes: []
+
 # NVENC transcoding. Needs the host's NVIDIA runtime, which the jellyfin role
 # installs when jellyfin_nvidia_gpu is true.
 tunarr_nvidia_gpu: false
