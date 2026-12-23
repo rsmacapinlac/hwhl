@@ -1,0 +1,47 @@
+---
+services:
+  tunarr:
+    container_name: tunarr
+    image: chrisbenincasa/tunarr:latest
+    env_file:
+      - .env
+{% if tunarr_nvidia_gpu | bool %}
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=all
+      - NVIDIA_DRIVER_CAPABILITIES=all
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu, video, utility]
+{% endif %}
+    volumes:
+      - /data/containers/tunarr:/config/tunarr
+{% for item in tunarr_volumes %}
+      - {{ item.host_folder }}:{{ item.container }}:ro
+{% endfor %}
+    ports:
+      # HDHomeRun tuner + XMLTV for Jellyfin Live TV and other clients
+      - {{ tunarr_port }}:8000
+    restart: unless-stopped
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.tunarr.entrypoints=http"
+      - "traefik.http.routers.tunarr.rule=Host(`tunarr.{{ ansible_facts["hostname"] }}.{{ homelab_domain }}`)"
+      - "traefik.http.middlewares.tunarr-https-redirect.redirectscheme.scheme=https"
+      - "traefik.http.routers.tunarr.middlewares=tunarr-https-redirect"
+      - "traefik.http.routers.tunarr-secure.entrypoints=https"
+      - "traefik.http.routers.tunarr-secure.rule=Host(`tunarr.{{ ansible_facts["hostname"] }}.{{ homelab_domain }}`)"
+      - "traefik.http.routers.tunarr-secure.tls=true"
+      - "traefik.http.routers.tunarr-secure.service=tunarr"
+      - "traefik.http.services.tunarr.loadbalancer.server.port=8000"
+      - "traefik.docker.network=proxy"
+    networks:
+      - proxy
+
+networks:
+  proxy:
+    name: proxy
+    external: true

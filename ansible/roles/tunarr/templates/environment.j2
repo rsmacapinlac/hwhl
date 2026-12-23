@@ -1,0 +1,11 @@
+# Tunarr Environment Configuration
+
+# Tunarr remaps its built-in user to these IDs and chowns /config/tunarr
+PUID={{ tunarr_puid | default('1001') }}
+PGID={{ tunarr_pgid | default('1001') }}
+
+# Timezone (guide data and scheduling)
+TZ={{ timezone | default('America/Vancouver') }}
+
+# trace, debug, info, warn, error, fatal, silent
+TUNARR_LOG_LEVEL={{ tunarr_log_level | default('info') }}

@@ -31,6 +31,7 @@ managed_hosts:
     syncthing:
     navidrome:
     jellyfin:
+    tunarr:
     audiobookshelf:
     crosspoint_sync:
     whisparr:

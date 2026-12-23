@@ -1,0 +1,37 @@
+---
+# Setup tasks for Tunarr environment file creation
+# Run via: ansible-playbook site-setup.yml
+
+- name: Create tunarr config directory locally
+  ansible.builtin.file:
+    path: "{{ playbook_dir }}/../homelab_config/ansible/files/config/tunarr"
+    state: directory
+    mode: '0755'
+  delegate_to: 127.0.0.1
+  become: false
+
+- name: Check if environment file already exists
+  ansible.builtin.stat:
+    path: "{{ playbook_dir }}/../homelab_config/ansible/files/config/tunarr/environment"
+  register: tunarr_env_file
+  delegate_to: 127.0.0.1
+  become: false
+
+- name: Create environment file from template
+  ansible.builtin.template:
+    src: "{{ playbook_dir }}/roles/tunarr/templates/environment.j2"
+    dest: "{{ playbook_dir }}/../homelab_config/ansible/files/config/tunarr/environment"
+    mode: '0640'
+  when: not tunarr_env_file.stat.exists
+  delegate_to: 127.0.0.1
+  become: false
+
+- name: Display setup instructions
+  ansible.builtin.debug:
+    msg: |
+      Tunarr environment file created at: {{ playbook_dir }}/../homelab_config/ansible/files/config/tunarr/environment
+      It holds no secrets: PUID/PGID, TZ and log level. Deploy with:
+        ./bin/ansible-playbook.sh site.yml --limit tunarr
+  when: not tunarr_env_file.stat.exists
+  delegate_to: 127.0.0.1
+  become: false

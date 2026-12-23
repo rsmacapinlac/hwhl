@@ -154,6 +154,13 @@
       tags:
         - jellyfin
 
+- hosts: "tunarr"
+  remote_user: ansible
+  roles:
+    - role: tunarr
+      tags:
+        - tunarr
+
 - hosts: "tdarr"
   remote_user: ansible
   roles:

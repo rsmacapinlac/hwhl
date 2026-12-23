@@ -1,0 +1,20 @@
+---
+# Tunarr default configuration variables
+
+# Web UI, HDHomeRun tuner and XMLTV/M3U endpoints all share this port
+tunarr_port: 8000
+
+# Tunarr drops from root to this user at startup and chowns /config/tunarr.
+# Match Jellyfin's so it can read the same media files.
+tunarr_puid: "{{ jellyfin_puid | default(1001) }}"
+tunarr_pgid: "{{ jellyfin_pgid | default(1001) }}"
+
+tunarr_log_level: info
+
+# Media mounted at the same container paths Jellyfin reports, so Tunarr reads
+# files directly instead of streaming them through Jellyfin. Read-only.
+tunarr_volumes: "{{ jellyfin_volumes | default([]) }}"
+
+# NVENC transcoding. Needs the host's NVIDIA runtime, which the jellyfin role
+# installs when jellyfin_nvidia_gpu is true.
+tunarr_nvidia_gpu: false

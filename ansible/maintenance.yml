@@ -199,6 +199,19 @@
       tags:
         - jellyfin
 
+- hosts: "tunarr"
+  remote_user: ansible
+  tasks:
+    - name: "Update Tunarr"
+      include_tasks:
+        file: roles/tunarr/tasks/update.yml
+        apply:
+          tags:
+            - tunarr
+      when: groups['tunarr'] is defined and groups['tunarr'] | length > 0
+      tags:
+        - tunarr
+
 - hosts: "jellyseerr"
   remote_user: ansible
   tasks:

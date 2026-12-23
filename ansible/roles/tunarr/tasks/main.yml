@@ -1,0 +1,77 @@
+---
+# Environment file validation
+- name: Check if environment file exists
+  ansible.builtin.stat:
+    path: "{{ playbook_dir }}/../homelab_config/ansible/files/config/tunarr/environment"
+  register: env_file
+  delegate_to: localhost
+  become: false
+
+- name: Fail if environment file doesn't exist
+  ansible.builtin.fail:
+    msg: |
+      Environment file not found at {{ playbook_dir }}/../homelab_config/ansible/files/config/tunarr/environment
+      Please run site-setup.yml first to create the environment file.
+  when: not env_file.stat.exists
+
+# The jellyfin role owns the NVIDIA userspace and Docker runtime on this host
+- name: Check the NVIDIA runtime is registered with Docker
+  ansible.builtin.command: docker info --format '{% raw %}{{ json .Runtimes }}{% endraw %}'
+  register: docker_runtimes
+  changed_when: false
+  when: tunarr_nvidia_gpu | bool
+
+- name: Fail if the NVIDIA runtime is missing
+  ansible.builtin.fail:
+    msg: "Docker has no nvidia runtime. Deploy the jellyfin role with jellyfin_nvidia_gpu: true on this host first."
+  when:
+    - tunarr_nvidia_gpu | bool
+    - "'nvidia' not in docker_runtimes.stdout"
+
+# Container status checking
+- name: Check if tunarr container exists
+  community.docker.docker_container_info:
+    name: tunarr
+  register: tunarr_container
+  ignore_errors: true
+
+# Directory creation with proper permissions
+- name: Create tunarr service folder
+  become: true
+  ansible.builtin.file:
+    path: /data/services/tunarr
+    state: directory
+    owner: ansible
+    group: docker
+    mode: '0755'
+  when: not tunarr_container.container.State.Running | default(false)
+
+# Environment file deployment
+- name: Copy environment configuration
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../homelab_config/ansible/files/config/tunarr/environment"
+    dest: /data/services/tunarr/.env
+    owner: ansible
+    group: docker
+    mode: '0640'
+  notify: restart tunarr
+
+# Docker Compose deployment
+- name: Setup docker compose file for tunarr
+  ansible.builtin.template:
+    src: docker-compose.j2
+    dest: /data/services/tunarr/compose.yml
+    owner: ansible
+    group: docker
+    mode: '0644'
+  notify: restart tunarr
+
+# Container deployment using docker_compose_v2
+- name: Run tunarr container
+  community.docker.docker_compose_v2:
+    project_src: /data/services/tunarr
+    files:
+      - compose.yml
+    state: present
+    remove_orphans: false
+  when: not tunarr_container.container.State.Running | default(false)

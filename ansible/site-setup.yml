@@ -97,6 +97,15 @@
       run_once: true
       when: groups['jellyfin'] is defined and groups['jellyfin'] | length > 0
 
+- name: "Setup Tunarr"
+  hosts: tunarr
+  connection: local
+  tasks:
+    - name: "Run Tunarr setup if group exists"
+      include_tasks: roles/tunarr/tasks/setup.yml
+      run_once: true
+      when: groups['tunarr'] is defined and groups['tunarr'] | length > 0
+
 - name: "Setup Jellyseerr"
   hosts: jellyseerr
   connection: local
